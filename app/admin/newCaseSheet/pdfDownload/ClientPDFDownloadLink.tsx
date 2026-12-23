@@ -30,8 +30,11 @@ export function ClientPDFDownloadLink({ caseData, assets }: ClientPDFDownloadLin
   const calculation = calculateNYChildSupport(
     caseData.custodial_income || 0,
     caseData.non_custodial_income || 0,
-    caseData.children_count || 1
+    caseData.children_count ?? 0
   );
+
+  const hasChildSupportFigures = (caseData.children_count ?? 0) > 0
+    && (caseData.custodial_income || 0) + (caseData.non_custodial_income || 0) > 0;
 
   return (
     <div className="space-y-3">
@@ -48,13 +51,14 @@ export function ClientPDFDownloadLink({ caseData, assets }: ClientPDFDownloadLin
         )}
       </DownloadLink>
 
+      {hasChildSupportFigures ? (
       <DownloadLink
         document={<CSSAWorksheetPDF 
           caseData={caseData} 
           calculation={calculation}
           custodialIncome={caseData.custodial_income || 0}
           nonCustodialIncome={caseData.non_custodial_income || 0}
-          numChildren={caseData.children_count || 1}
+          numChildren={caseData.children_count ?? 0}
         />}
         fileName={`CSSA_Worksheet_${caseData.case_number}.pdf`}
         className="w-full flex items-center justify-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-slate-900 transition-colors"
@@ -66,6 +70,11 @@ export function ClientPDFDownloadLink({ caseData, assets }: ClientPDFDownloadLin
           </>
         )}
       </DownloadLink>
+      ) : (
+        <p className="text-sm text-slate-500">
+          The child support worksheet needs at least one child and an income on the case.
+        </p>
+      )}
     </div>
   );
 }

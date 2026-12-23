@@ -1,20 +1,12 @@
-import { createClient } from '@/lib/supabase/server';
-import { getClientData } from './queries';
+import { requireClient } from '@/lib/auth';
+import { getClientCases } from './queries';
 import { Scale, Calendar, FileText, MessageSquare, ArrowRight } from "lucide-react";
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { Suspense } from 'react';
 
 async function PortalContent() {
-  const supabase = await createClient();    
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  
-  if (authError || !user) {
-    redirect('/auth/login');
-  }
-  
-  // We reuse the query logic but it will only return cases linked to this user_id
-  const cases = await getClientData();
+  await requireClient();
+  const cases = await getClientCases();
 
   if (!cases || cases.length === 0) {
     return (
@@ -22,7 +14,7 @@ async function PortalContent() {
         <Scale className="h-12 w-12 text-slate-300 dark:text-slate-700 mb-4" />
         <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">No Active Matters</h2>
         <p className="text-slate-500 dark:text-slate-400 max-w-sm mt-2">
-          We couldn't find any cases associated with your account. If you believe this is an error, please contact your attorney.
+          We couldn&apos;t find any cases associated with your account. If you believe this is an error, please contact your attorney.
         </p>
       </div>
     );
@@ -36,8 +28,8 @@ async function PortalContent() {
       </header>
 
       <div className="grid gap-6">
-        {cases.map((c: any) => {
-          const nextDeadline = c.deadlines?.find((d: any) => !d.completed);
+        {cases.map((c) => {
+          const nextDeadline = c.deadlines?.find((d) => !d.completed);
           
           return (
             <div key={c.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm hover:shadow-md transition-all">
@@ -89,10 +81,10 @@ async function PortalContent() {
 
                 <div className="flex items-center md:border-l border-slate-100 dark:border-slate-800 md:pl-8">
                   <Link 
-                    href={`/admin/cases/${c.id}`} 
+                    href={`/client/cases/${c.id}`} 
                     className="flex items-center gap-2 bg-slate-900 dark:bg-blue-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-slate-800 dark:hover:bg-blue-500 transition-all group"
                   >
-                    View Full Case File
+                    View Case
                     <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
                   </Link>
                 </div>

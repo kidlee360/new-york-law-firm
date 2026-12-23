@@ -1,48 +1,28 @@
-
-
-import { createClient } from '@/lib/supabase/server';
-import { getAttorneyDashboardData } from './queries';
 import { Scale, Clock, AlertCircle, FileText } from "lucide-react";
-import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { requireStaff } from '@/lib/auth';
+import { formatDay } from '@/lib/dates';
 import { DashboardFilters } from './filters';
-import { getPagination } from './utils';
+import { getDashboard, PAGE_SIZE } from './queries';
 
-async function DashboardContent({ searchParams }: { searchParams: Promise<{ search?: string, status?: string, page?: number}> }) {
-  const resolvedParams = await searchParams;
-  const supabase = await createClient();    
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  
-  if (authError || !user) {
-    redirect('/auth/login');
-  }
-  
-  const cases = await getAttorneyDashboardData(user.id, resolvedParams.search, resolvedParams.status, resolvedParams.page);
+type SearchParams = Promise<{ search?: string; status?: string; page?: string }>;
 
-  // Calculate statistics
-  const activeCasesCount = cases.length;
-  const pendingServiceCount = cases.filter((c: any) => c.status === 'intake' || c.status === 'pending').length;
-  
-  const today = new Date();
-  const sevenDaysFromNow = new Date();
-  sevenDaysFromNow.setDate(today.getDate() + 7);
+async function DashboardContent({ searchParams }: { searchParams: SearchParams }) {
+  await requireStaff();
+  const { search, status, page } = await searchParams;
+  const currentPage = Math.max(0, Math.floor(Number(page)) || 0);
+  const { cases, stats } = await getDashboard(search, status, currentPage);
+  const totalPages = Math.max(1, Math.ceil((cases[0]?.total_count ?? 0) / PAGE_SIZE));
 
-  const PAGE_SIZE = 10;
-  const currentPage = Number(resolvedParams.page) || 0;
-  const totalPages = Math.ceil(cases.length / PAGE_SIZE);
+  const pageLink = (target: number) => {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (status) params.set('status', status);
+    if (target > 0) params.set('page', String(target));
+    return `?${params}`;
+  };
 
-  let urgentDeadlinesCount = 0;
-  cases.forEach((c: any) => {
-    c.deadlines?.forEach((d: any) => {
-      const dueDate = new Date(d.due_date);
-      if (!d.completed && dueDate >= today && dueDate <= sevenDaysFromNow) {
-        urgentDeadlinesCount++;
-      }
-    });
-  });
-  const filesToReviewCount = cases.filter((c: any) => c.status === 'discovery').length;
-  
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-8">
       <header className="flex justify-between items-end">
@@ -62,10 +42,10 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ sear
 
       {/* Stats Overview */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <StatCard title="Active Cases" value={activeCasesCount} icon={<Scale className="h-4 w-4" />} />
-        <StatCard title="Pending Service" value={pendingServiceCount} icon={<Clock className="h-4 w-4" />} color="text-amber-600 dark:text-amber-500" />
-        <StatCard title="Urgent Deadlines" value={urgentDeadlinesCount} icon={<AlertCircle className="h-4 w-4" />} color="text-red-600 dark:text-red-500" />
-        <StatCard title="Files to Review" value={filesToReviewCount} icon={<FileText className="h-4 w-4" />} />
+        <StatCard title="Active Cases" value={stats.active} icon={<Scale className="h-4 w-4" />} />
+        <StatCard title="Pending Service" value={stats.pending_service} icon={<Clock className="h-4 w-4" />} color="text-amber-600 dark:text-amber-500" />
+        <StatCard title="Urgent Deadlines" value={stats.urgent_deadlines} icon={<AlertCircle className="h-4 w-4" />} color="text-red-600 dark:text-red-500" />
+        <StatCard title="In Discovery" value={stats.in_discovery} icon={<FileText className="h-4 w-4" />} />
       </div>
 
       {/* Case Table */}
@@ -81,14 +61,11 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ sear
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {cases.map((c: any) => {
-              const client = c.parties?.find((p: any) => p.is_client);
-              const nextDeadline = c.deadlines?.find((d: any) => !d.completed);
-              
+            {cases.map((c) => {
               return (
                 <tr key={c.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors">
                   <td className="px-6 py-4">
-                    <div className="font-medium text-slate-900 dark:text-slate-100">{client?.first_name} {client?.last_name}</div>
+                    <div className="font-medium text-slate-900 dark:text-slate-100">{c.client_name}</div>
                     <div className="text-xs text-slate-400 dark:text-slate-500 font-mono uppercase">{c.case_number || 'UNASSIGNED'}</div>
                   </td>
                   <td className="px-6 py-4">
@@ -98,8 +75,8 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ sear
                   </td>
                   <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">{c.grounds}</td>
                   <td className="px-6 py-4 text-sm">
-                    {nextDeadline ? (
-                      <span className="text-amber-700 dark:text-amber-400 font-medium">{nextDeadline.title} ({nextDeadline.due_date})</span>
+                    {c.next_deadline_title && c.next_deadline_date ? (
+                      <span className="text-amber-700 dark:text-amber-400 font-medium">{c.next_deadline_title} ({formatDay(c.next_deadline_date)})</span>
                     ) : (
                       <span className="text-slate-400 dark:text-slate-500">No pending tasks</span>
                     )}
@@ -112,13 +89,16 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ sear
                 </tr>
               );
             })}
+            {cases.length === 0 && (
+              <tr><td colSpan={5} className="px-6 py-8 text-center text-slate-500">No cases found.</td></tr>
+            )}
           </tbody>
         </table>
       </div>
       {/* Pagination Controls (Next/Prev buttons) */}
       <div className="flex gap-4 justify-center items-center">
         {currentPage > 0 ? (
-          <Link href={`?page=${currentPage - 1}`} className="text-slate-900 dark:text-slate-100 hover:underline">
+          <Link href={pageLink(currentPage - 1)} className="text-slate-900 dark:text-slate-100 hover:underline">
             Previous
           </Link>
         ) : (
@@ -126,7 +106,7 @@ async function DashboardContent({ searchParams }: { searchParams: Promise<{ sear
         )}
         <span className="text-sm dark:text-slate-400">Page {currentPage + 1} of {totalPages}</span>
         {currentPage < totalPages - 1 ? (
-          <Link href={`?page=${currentPage + 1}`} className="text-slate-900 dark:text-slate-100 hover:underline">
+          <Link href={pageLink(currentPage + 1)} className="text-slate-900 dark:text-slate-100 hover:underline">
             Next
           </Link>
         ) : (
@@ -165,7 +145,7 @@ function LoadingState() {
   );
 }
 
-export default function Page({ searchParams }: { searchParams: Promise<{ search?: string, status?: string }> }) {
+export default function Page({ searchParams }: { searchParams: SearchParams }) {
   return (
     <Suspense fallback={<LoadingState />}>
       <DashboardContent searchParams={searchParams} />

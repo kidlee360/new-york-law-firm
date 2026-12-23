@@ -14,9 +14,6 @@ export default function Home() {
           <Link href="/auth/login" className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900">
             Sign In
           </Link>
-          <Link href="/auth/sign-up" className="px-4 py-2 text-sm font-medium bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition-all">
-            Get Started
-          </Link>
         </div>
       </nav>
 

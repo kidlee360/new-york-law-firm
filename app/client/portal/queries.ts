@@ -1,21 +1,29 @@
 import { createClient } from "@/lib/supabase/server";
 
-export async function getClientData() {
+/** The database returns only this client's own cases, and only notes and documents shared with them. */
+export async function getClientCases() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const email = user.email;
-  console.log("Fetching data for user email:", email);
   const { data, error } = await supabase
-  .from("cases")
-  .select(`*,
-    parties!inner (*),
-    notes (*),
-    documents (*),
-    deadlines (*)
-  `)
-  .eq("parties.email", email);
+    .from("cases")
+    .select("id, case_number, status, grounds, notes (id), documents (id), deadlines (title, due_date, completed)")
+    .order("created_at", { ascending: false })
+    .order("due_date", { referencedTable: "deadlines" });
   if (error) throw error;
-  console.log("Client Data:", data);
+  return data;
+}
+
+export async function getClientCase(id: string) {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("cases")
+    .select(`id, case_number, status, grounds, date_filed,
+      deadlines (id, title, due_date, completed),
+      documents (id, file_name, file_path, category, created_at),
+      notes (id, content, created_at)`)
+    .eq("id", id)
+    .order("due_date", { referencedTable: "deadlines" })
+    .order("created_at", { referencedTable: "documents", ascending: false })
+    .order("created_at", { referencedTable: "notes", ascending: false })
+    .single();
   return data;
 }

@@ -1,49 +1,31 @@
 import { createClient } from "@/lib/supabase/server";
-import { getPagination } from "./utils";
 
-export async function getAttorneyDashboardData(userId?: string, search?: string, status?: string, page?: number) {
+export const PAGE_SIZE = 10;
+
+export type CaseRow = {
+  id: string;
+  case_number: string | null;
+  status: string;
+  grounds: string;
+  client_name: string | null;
+  next_deadline_title: string | null;
+  next_deadline_date: string | null;
+  total_count: number;
+};
+
+/** One page of the cases this user may see, plus totals across all of them. */
+export async function getDashboard(search = "", status = "", page = 0) {
   const supabase = await createClient();
-  const PAGE_SIZE = 10;
-  const currentPage = page || 0;
-  const { from, to } = getPagination(currentPage, PAGE_SIZE);
-
-  const { data: cases, error } = await supabase.rpc('search_cases_for_user', {
-    p_user_id: userId,
-    p_search: search?.trim() || null,
-    p_from: from,
-    p_to: to,
-    p_status: status?.trim() || null
-  });
-  
-  if (error) throw error;
-  console.log('userId:', userId);
-  console.log('status filter:', status);
-  console.log('search filter:', search);
-  console.log('Fetched cases:', cases);
-  console.log('Total cases count:', cases.length);
-  console.log('Range:', from, to);
-  return (cases);
-
-  
+  const [cases, stats] = await Promise.all([
+    supabase.rpc("search_cases", {
+      p_search: search, p_status: status, p_from: page * PAGE_SIZE, p_size: PAGE_SIZE,
+    }),
+    supabase.rpc("dashboard_stats").single(),
+  ]);
+  if (cases.error) throw cases.error;
+  if (stats.error) throw stats.error;
+  return {
+    cases: cases.data as CaseRow[],
+    stats: stats.data as { active: number; pending_service: number; urgent_deadlines: number; in_discovery: number },
+  };
 }
-
-export async function getCaseById(id: string) {
-  const supabase = await createClient();
-
-  const { data, error } = await supabase
-    .from('cases')
-    .select(`
-      *,
-      parties (*),
-      assets (*),
-      deadlines (*)
-    `)
-    .eq('id', id)
-    .single();
-
-  if (error) throw error;
-  return data;
-}
-
-
-

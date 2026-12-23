@@ -76,7 +76,7 @@ export const CSSAWorksheetPDF = ({
           <PDFText style={styles.value}>{numChildren}</PDFText>
         </PDFView>
         <PDFView style={styles.row}>
-          <PDFText style={styles.label}>Combined Annual Support Obligation:</PDFText>
+          <PDFText style={styles.label}>Non-Custodial Annual Payment:</PDFText>
           <PDFText style={styles.value}>${calculation.annual.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</PDFText>
         </PDFView>
         <PDFView style={styles.row}>
