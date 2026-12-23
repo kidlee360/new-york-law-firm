@@ -1,11 +1,14 @@
+import type { Metadata } from 'next';
 import React, { Suspense } from 'react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Download, DollarSign, Check, Save, Trash2, Plus, MessageSquare, PlusCircle, FolderOpen, Receipt } from 'lucide-react';
+import { Download, DollarSign, Check, Save, Trash2, Plus, MessageSquare, PlusCircle, FolderOpen, Receipt } from 'lucide-react';
 import DocumentDownloadButton from '@/components/documents/download-button';
 import { requireStaff } from '@/lib/auth';
 import { formatDay, formatTimestamp } from '@/lib/dates';
 import { createClient } from '@/lib/supabase/server';
+import { Breadcrumbs } from '@/components/breadcrumbs';
+import { isNotFound } from '@/lib/supabase/errors';
 import ActionButton from './action-button';
 import { ClientAccess } from './client-access';
 import FileUploadClient from './file-upload-client';
@@ -14,6 +17,8 @@ import {
   deleteExpense, setShared, unassignStaff, updateCase, updateDeadlineStatus,
 } from './form/actions';
 import { SubmitButton } from './submit-button';
+
+export const metadata: Metadata = { title: 'Case' };
 
 async function getCaseDetails(id: string) {
   const user = await requireStaff();
@@ -37,7 +42,8 @@ async function getCaseDetails(id: string) {
     .order('id', { referencedTable: 'assets' })
     .order('created_at', { referencedTable: 'expenses' })
     .single();
-  if (error || !caseData) notFound();
+  if (isNotFound(error)) notFound();
+  if (error) throw error;
 
   const { data: staff } = user.role === 'admin'
     ? await supabase.from('profiles').select('id, full_name, email').neq('role', 'client').eq('is_active', true).order('full_name')
@@ -64,15 +70,12 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
   const adverseParty = caseData.parties?.find((p: any) => !p.is_client);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-12 transition-colors duration-300">
-        {/* Top Navigation Bar */}
-        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-8 py-4">
-          <div className="max-w-7xl mx-auto flex justify-between items-center">
-            <Link href="/admin/dashboard" className="flex items-center gap-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors">
-              <ArrowLeft className="h-4 w-4" />
-              <span className="text-sm font-medium">Back to Dashboard</span>
-            </Link>
-            <div className="flex gap-3">
+    <div className="pb-12">
+        {/* Where you are, and what you can do with this case */}
+        <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-8 py-4">
+          <div className="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-3">
+            <Breadcrumbs trail={[{ label: 'Cases', href: '/admin/dashboard' }, { label: caseData.case_number || 'Case' }]} />
+            <div className="flex flex-wrap gap-3">
               <SubmitButton
                 form="case-form"
                 icon={<Save className="h-4 w-4" />}
@@ -93,7 +96,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
               </ActionButton>
               )}
                 <Link 
-                  href={`/admin/newCaseSheet/pdfDownload?case_number=${caseData.case_number}`}
+                  href={`/admin/cases/${id}/documents`}
                   className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
                 >
                   <Download className="h-4 w-4" />
@@ -103,7 +106,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
           </div>
         </div>
 
-        <main className="max-w-7xl mx-auto px-8 py-8">
+        <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8">
           <form id="case-form" action={updateAction} className="space-y-8">
           {/* Case Header */}
           <div className="flex justify-between items-start">
@@ -194,7 +197,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
               </div>
 
               {/* Assets Table */}
-              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
                 <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
                   <h3 className="font-semibold text-slate-900 dark:text-slate-100">Marital Property Registry</h3>
                 </div>
@@ -293,7 +296,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
               </div>
 
               {/* Expenses Table */}
-              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+              <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
                 <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50 flex justify-between items-center">
                   <h3 className="font-semibold flex items-center gap-2 text-slate-900 dark:text-slate-100">
                     <Receipt className="h-4 w-4 text-slate-400 dark:text-slate-500" />
@@ -415,7 +418,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
             </div>
 
             {/* Discovery Repository / Document Management */}
-            <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
               <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-800/50">
                 <h3 className="font-semibold flex items-center gap-2 text-slate-900 dark:text-slate-100">
                   <FolderOpen className="h-4 w-4 text-slate-400 dark:text-slate-500" />
@@ -591,9 +594,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
 
 export default function CaseViewPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-slate-50 pb-12 flex items-center justify-center">
-      <div className="text-slate-500">Loading case details...</div>
-    </div>}>
+    <Suspense fallback={<div className="p-8 text-slate-500">Loading case details...</div>}>
       <CaseContent params={params} />
     </Suspense>
   );

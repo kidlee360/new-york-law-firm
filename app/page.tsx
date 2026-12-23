@@ -11,7 +11,7 @@ export default function Home() {
           <span className="text-xl font-bold tracking-tight text-slate-900">LegalCase NY</span>
         </div>
         <div className="flex gap-4">
-          <Link href="/auth/login" className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900">
+          <Link href="/home" prefetch={false} className="px-4 py-2 text-sm font-medium text-slate-600 hover:text-slate-900">
             Sign In
           </Link>
         </div>
@@ -27,10 +27,10 @@ export default function Home() {
           Automated CSSA 2026 calculations, secure client portals, and one-click Net Worth generation.
         </p>
         <div className="flex flex-col sm:flex-row justify-center gap-4">
-          <Link href="/auth/login" className="px-8 py-4 bg-slate-900 text-white rounded-xl font-bold shadow-lg hover:shadow-xl transition-all">
+          <Link href="/home" prefetch={false} className="px-8 py-4 bg-slate-900 text-white rounded-xl font-bold shadow-lg hover:shadow-xl transition-all">
             Attorney Access
           </Link>
-          <Link href="/auth/login" className="px-8 py-4 bg-white border-2 border-slate-200 text-slate-900 rounded-xl font-bold hover:bg-slate-50 transition-all">
+          <Link href="/home" prefetch={false} className="px-8 py-4 bg-white border-2 border-slate-200 text-slate-900 rounded-xl font-bold hover:bg-slate-50 transition-all">
             Client Portal Login
           </Link>
         </div>

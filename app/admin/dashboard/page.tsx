@@ -1,10 +1,13 @@
 import { Scale, Clock, AlertCircle, FileText } from "lucide-react";
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { requireStaff } from '@/lib/auth';
 import { formatDay } from '@/lib/dates';
 import { DashboardFilters } from './filters';
 import { getDashboard, PAGE_SIZE } from './queries';
+
+export const metadata: Metadata = { title: 'Cases' };
 
 type SearchParams = Promise<{ search?: string; status?: string; page?: string }>;
 
@@ -24,8 +27,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
   };
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8">
-      <header className="flex justify-between items-end">
+    <div className="px-4 sm:px-8 py-8 max-w-7xl mx-auto space-y-8">
+      <header className="flex flex-wrap justify-between items-end gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Case Management</h1>
           <p className="text-slate-500 dark:text-slate-400">New York Matrimonial Division</p>
@@ -49,7 +52,7 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
       </div>
 
       {/* Case Table */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto shadow-sm">
         <table className="w-full text-left border-collapse">
           <thead className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800">
             <tr>
@@ -131,7 +134,7 @@ function StatCard({ title, value, icon, color = "text-slate-600" }: any) {
 
 function LoadingState() {
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8">
+    <div className="px-4 sm:px-8 py-8 max-w-7xl mx-auto space-y-8">
       <div className="animate-pulse">
         <div className="h-8 bg-slate-200 dark:bg-slate-800 rounded w-64 mb-2"></div>
         <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-48"></div>

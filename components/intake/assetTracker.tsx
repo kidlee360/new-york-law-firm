@@ -51,7 +51,7 @@ export function AssetTracker({ onChange }: AssetTrackerProps) {
       </div>
 
       {assets.map((asset, index) => (
-        <div key={index} className="flex gap-2 items-start bg-slate-50 p-3 rounded-lg border border-slate-200 dark:bg-slate-800 dark:border-slate-700">
+        <div key={index} className="flex flex-wrap gap-2 items-start bg-slate-50 p-3 rounded-lg border border-slate-200 dark:bg-slate-800 dark:border-slate-700">
           <select 
             value={asset.type}
             onChange={(e) => updateAsset(index, 'type', e.target.value)}
@@ -67,7 +67,7 @@ export function AssetTracker({ onChange }: AssetTrackerProps) {
             value={asset.desc}
             onChange={(e) => updateAsset(index, 'desc', e.target.value)}
             placeholder="Description" 
-            className="flex-1 text-sm border rounded p-1 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
+            className="flex-1 min-w-32 text-sm border rounded p-1 dark:bg-slate-900 dark:border-slate-800 dark:text-slate-100"
           />
 
           <div className="relative">

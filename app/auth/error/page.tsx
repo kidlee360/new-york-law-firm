@@ -1,51 +1,24 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Suspense } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { MessagePage } from "@/components/message-page";
+import { Button } from "@/components/ui/button";
 
-async function ErrorContent({
-  searchParams,
-}: {
-  searchParams: Promise<{ error: string }>;
-}) {
-  const params = await searchParams;
+export const metadata: Metadata = { title: "Link not working" };
 
+// The address carries a technical reason, but anyone can edit it, so it's never shown.
+export default function AuthErrorPage() {
   return (
-    <>
-      {params?.error ? (
-        <p className="text-sm text-muted-foreground">
-          Code error: {params.error}
-        </p>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          An unspecified error occurred.
-        </p>
-      )}
-    </>
-  );
-}
-
-export default function Page({
-  searchParams,
-}: {
-  searchParams: Promise<{ error: string }>;
-}) {
-  return (
-    <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">
-      <div className="w-full max-w-sm">
-        <div className="flex flex-col gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-2xl">
-                Sorry, something went wrong.
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Suspense>
-                <ErrorContent searchParams={searchParams} />
-              </Suspense>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    </div>
+    <MessagePage
+      title="This link doesn't work"
+      actions={
+        <>
+          <Button asChild><Link href="/auth/login">Go to login</Link></Button>
+          <Button asChild variant="outline"><Link href="/auth/forgot-password">Reset my password</Link></Button>
+        </>
+      }
+    >
+      <p>It has expired or has already been used. Links from us work only once.</p>
+      <p>If you&apos;ve already set a password, log in. If you were invited and haven&apos;t, ask the firm for a new invitation.</p>
+    </MessagePage>
   );
 }

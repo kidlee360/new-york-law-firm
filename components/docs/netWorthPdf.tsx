@@ -1,5 +1,5 @@
 import { Document, Page, Text, View, StyleSheet, Font } from '@react-pdf/renderer';
-import type { CaseData, Asset } from '@/app/admin/newCaseSheet/pdfDownload/DownloadCaseFilesContent';
+import type { CaseData, Asset } from './types';
 
 // Type assertion to help TypeScript understand PDF components
 const PDFDocument = Document as any;

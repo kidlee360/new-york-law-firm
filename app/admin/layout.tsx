@@ -1,21 +1,11 @@
 import { Suspense } from "react";
-import { AppHeader } from "@/components/app-header";
+import { AppShell, ShellLoading } from "@/components/app-shell";
 import { requireStaff } from "@/lib/auth";
 
 async function StaffOnly({ children }: { children: React.ReactNode }) {
-  const user = await requireStaff();
-  return (
-    <>
-      <AppHeader user={user} />
-      {children}
-    </>
-  );
+  return <AppShell user={await requireStaff()}>{children}</AppShell>;
 }
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <Suspense fallback={<div className="p-8 text-slate-500">Loading...</div>}>
-      <StaffOnly>{children}</StaffOnly>
-    </Suspense>
-  );
+  return <Suspense fallback={<ShellLoading />}><StaffOnly>{children}</StaffOnly></Suspense>;
 }

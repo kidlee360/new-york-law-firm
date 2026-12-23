@@ -1,5 +1,5 @@
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
-import type { CaseData } from '@/app/admin/newCaseSheet/pdfDownload/DownloadCaseFilesContent';
+import type { CaseData } from './types';
 import type { ChildSupportCalculation } from '@/utils/childSupport2026';
 
 const PDFDocument = Document as any;

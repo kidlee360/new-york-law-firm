@@ -1,5 +1,7 @@
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { isNotFound } from "@/lib/supabase/errors";
 import { homePathFor, isStaffRole, type Role } from "@/lib/roles";
 
 export type CurrentUser = {
@@ -9,17 +11,19 @@ export type CurrentUser = {
   role: Role;
 };
 
-/** The signed-in, active user, or null. */
+/** The signed-in, active user, or null. Throws if that can't be checked, so an outage isn't mistaken for being signed out. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (isAuthRetryableFetchError(userError)) throw userError;
   if (!user) return null;
 
-  const { data: profile } = await supabase
+  const { data: profile, error } = await supabase
     .from("profiles")
     .select("full_name, role, is_active")
     .eq("id", user.id)
     .single();
+  if (error && !isNotFound(error)) throw error;
   if (!profile?.is_active) return null;
 
   return { id: user.id, email: user.email ?? "", fullName: profile.full_name, role: profile.role };

@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import { AssetTracker } from "@/components/intake/assetTracker";
 import { ChildSupportCalculator } from "@/components/intake/childSupportCalculator";
 import { MaintenanceCalculator } from "@/components/intake/maintenanceCalculator";
@@ -145,24 +145,20 @@ export default function NewCaseSheet() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 transition-colors duration-300">
+    <div>
       {/* Header */}
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-8 py-6 transition-colors">
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-8 py-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
           <div>
-            <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400 mb-1">
-              <Link href="/admin/dashboard" className="hover:underline dark:hover:text-slate-200">Dashboard</Link>
-              <span>/</span>
-              <span className="text-slate-900 dark:text-slate-100">New Case</span>
-            </div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Intake: New Matrimonial Matter</h1>
+            <Breadcrumbs trail={[{ label: "Cases", href: "/admin/dashboard" }, { label: "New case" }]} />
+            <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">Intake: New Matrimonial Matter</h1>
             <p className="text-slate-500 dark:text-slate-400 mt-1">Create a new divorce case file with client and adverse party information.</p>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-4xl mx-auto px-8 py-8">
+      <main className="max-w-4xl mx-auto px-4 sm:px-8 py-8">
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm transition-colors">
           <div className="p-6 space-y-8">
             {/* Section 1: Parties Information */}
