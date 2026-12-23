@@ -1,8 +1,11 @@
 import { requireClient } from '@/lib/auth';
 import { getClientCases } from './queries';
 import { Scale, Calendar, FileText, MessageSquare, ArrowRight } from "lucide-react";
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
+
+export const metadata: Metadata = { title: 'My cases' };
 
 async function PortalContent() {
   await requireClient();
@@ -10,7 +13,7 @@ async function PortalContent() {
 
   if (!cases || cases.length === 0) {
     return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4 bg-white dark:bg-slate-950 transition-colors">
+      <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4">
         <Scale className="h-12 w-12 text-slate-300 dark:text-slate-700 mb-4" />
         <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">No Active Matters</h2>
         <p className="text-slate-500 dark:text-slate-400 max-w-sm mt-2">
@@ -21,7 +24,7 @@ async function PortalContent() {
   }
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-8 bg-white dark:bg-slate-950 transition-colors">
+    <div className="px-4 sm:px-8 py-8 max-w-5xl mx-auto space-y-8">
       <header>
         <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Client Portal</h1>
         <p className="text-slate-500 dark:text-slate-400 text-lg">Welcome back. Here is the current status of your legal matters.</p>

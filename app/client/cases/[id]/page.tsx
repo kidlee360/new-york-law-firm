@@ -1,11 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { Breadcrumbs } from "@/components/breadcrumbs";
 import DocumentDownloadButton from "@/components/documents/download-button";
 import { getClientCase } from "@/app/client/portal/queries";
 import { requireClient } from "@/lib/auth";
 import { formatDay, formatTimestamp } from "@/lib/dates";
+
+export const metadata: Metadata = { title: "My case" };
 
 function Section({ title, empty, children }: { title: string; empty: string; children: React.ReactNode[] }) {
   return (
@@ -22,8 +24,8 @@ async function ClientCase({ params }: { params: Promise<{ id: string }> }) {
   if (!data) notFound();
 
   return (
-    <main className="p-8 max-w-5xl mx-auto space-y-8">
-      <Link href="/client/portal" className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"><ArrowLeft className="h-4 w-4" /> Back to portal</Link>
+    <main className="px-4 sm:px-8 py-8 max-w-5xl mx-auto space-y-8">
+      <Breadcrumbs trail={[{ label: "My cases", href: "/client/portal" }, { label: data.case_number || "Case" }]} />
       <header>
         <h1 className="text-3xl font-bold tracking-tight">Your case</h1>
         <p className="text-slate-500 dark:text-slate-400">

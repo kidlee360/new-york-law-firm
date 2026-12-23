@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SubmitButton } from "@/app/admin/cases/[id]/submit-button";
 import { requireAdmin } from "@/lib/auth";
@@ -5,6 +6,8 @@ import { formatTimestamp } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 import { updateStaff } from "./actions";
 import { InviteStaffForm } from "./invite-form";
+
+export const metadata: Metadata = { title: "Staff" };
 
 const card = "bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-4";
 
@@ -19,7 +22,7 @@ async function StaffContent() {
   if (invitations.error) throw invitations.error;
 
   return (
-    <main className="p-8 max-w-5xl mx-auto space-y-8">
+    <main className="px-4 sm:px-8 py-8 max-w-5xl mx-auto space-y-8">
       <h1 className="text-3xl font-bold tracking-tight">Staff</h1>
       <section className={card}>
         <h2 className="font-semibold">Invite someone</h2>

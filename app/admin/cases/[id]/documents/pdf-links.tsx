@@ -1,31 +1,19 @@
-"use client";
-
 import { PDFDownloadLink } from '@react-pdf/renderer';
 import { NetWorthPDF } from '@/components/docs/netWorthPdf';
 import { CSSAWorksheetPDF } from '@/components/docs/cssaWorksheetPdf';
+import type { Asset, CaseData } from '@/components/docs/types';
 import { FileDown } from 'lucide-react';
-import type { CaseData, Asset } from './DownloadCaseFilesContent';
 import { calculateNYChildSupport } from '@/utils/childSupport2026';
 
 // Type assertion for PDFDownloadLink
 const DownloadLink = PDFDownloadLink as any;
 
-interface ClientPDFDownloadLinkProps {
-  caseData: CaseData | null;
+interface PdfLinksProps {
+  caseData: CaseData;
   assets: Asset[];
 }
 
-export function ClientPDFDownloadLink({ caseData, assets }: ClientPDFDownloadLinkProps) {
-  // Ensure caseData and assets are valid before rendering PDF
-  if (!caseData || !assets || !caseData.case_number) {
-    return (
-      <div className="flex items-center gap-2 bg-gray-400 text-white px-3 py-1.5 rounded-md text-sm cursor-not-allowed">
-        <FileDown className="h-4 w-4" />
-        Missing data for PDF
-      </div>
-    );
-  }
-
+export function PdfLinks({ caseData, assets }: PdfLinksProps) {
   // Prepare calculation for CSSA Worksheet
   const calculation = calculateNYChildSupport(
     caseData.custodial_income || 0,
@@ -40,7 +28,7 @@ export function ClientPDFDownloadLink({ caseData, assets }: ClientPDFDownloadLin
     <div className="space-y-3">
       <DownloadLink
         document={<NetWorthPDF caseData={caseData} assets={assets} />}
-        fileName={`NetWorth_${caseData.case_number}.pdf`}
+        fileName={`NetWorth_${caseData.case_number || "case"}.pdf`}
         className="w-full flex items-center justify-center gap-2 bg-emerald-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-emerald-700 transition-colors"
       >
         {({ loading }: { loading: boolean }) => (
@@ -60,7 +48,7 @@ export function ClientPDFDownloadLink({ caseData, assets }: ClientPDFDownloadLin
           nonCustodialIncome={caseData.non_custodial_income || 0}
           numChildren={caseData.children_count ?? 0}
         />}
-        fileName={`CSSA_Worksheet_${caseData.case_number}.pdf`}
+        fileName={`CSSA_Worksheet_${caseData.case_number || "case"}.pdf`}
         className="w-full flex items-center justify-center gap-2 bg-slate-800 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-slate-900 transition-colors"
       >
         {({ loading }: { loading: boolean }) => (

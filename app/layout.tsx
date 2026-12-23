@@ -3,8 +3,6 @@ import { Geist } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
-import { ConditionalModeToggle } from "@/components/conditional-mode-toggle";
-import { Suspense } from "react";
 
 const defaultUrl = process.env.VERCEL_URL
   ? `https://${process.env.VERCEL_URL}`
@@ -12,7 +10,7 @@ const defaultUrl = process.env.VERCEL_URL
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
-  title: "LegalCase NY",
+  title: { default: "LegalCase NY", template: "%s | LegalCase NY" },
   description: "Case management for New York divorce practices",
 };
 
@@ -36,9 +34,6 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <Suspense fallback={null}>
-            <ConditionalModeToggle />
-          </Suspense>
           {children}
         </ThemeProvider>
         <Toaster position="top-right" richColors />

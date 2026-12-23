@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { isNotFound } from "@/lib/supabase/errors";
 
 /** The database returns only this client's own cases, and only notes and documents shared with them. */
 export async function getClientCases() {
@@ -14,7 +15,7 @@ export async function getClientCases() {
 
 export async function getClientCase(id: string) {
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("cases")
     .select(`id, case_number, status, grounds, date_filed,
       deadlines (id, title, due_date, completed),
@@ -25,5 +26,7 @@ export async function getClientCase(id: string) {
     .order("created_at", { referencedTable: "documents", ascending: false })
     .order("created_at", { referencedTable: "notes", ascending: false })
     .single();
+  if (isNotFound(error)) return null;
+  if (error) throw error;
   return data;
 }
