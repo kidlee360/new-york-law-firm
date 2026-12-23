@@ -2,6 +2,6 @@
 
 Case management for New York divorce practices. Next.js and Supabase.
 
-- **Going live or upgrading:** [docs/step-1-rollout.md](docs/step-1-rollout.md)
+- **Going live or upgrading:** [step 1](docs/step-1-rollout.md), then [step 3](docs/step-3-rollout.md). Step 2 had no database change.
 - **Run locally:** copy `.env.example` to `.env.local`, fill it in, then `pnpm install` and `pnpm dev`
 - **Tests:** `pnpm test` and `pnpm test:db`
