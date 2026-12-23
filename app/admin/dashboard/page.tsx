@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { requireStaff } from '@/lib/auth';
 import { formatDay } from '@/lib/dates';
+import { Drafts } from './drafts';
 import { DashboardFilters } from './filters';
 import { getDashboard, PAGE_SIZE } from './queries';
 
@@ -12,10 +13,10 @@ export const metadata: Metadata = { title: 'Cases' };
 type SearchParams = Promise<{ search?: string; status?: string; page?: string }>;
 
 async function DashboardContent({ searchParams }: { searchParams: SearchParams }) {
-  await requireStaff();
+  const user = await requireStaff();
   const { search, status, page } = await searchParams;
   const currentPage = Math.max(0, Math.floor(Number(page)) || 0);
-  const { cases, stats } = await getDashboard(search, status, currentPage);
+  const { cases, stats, drafts } = await getDashboard(search, status, currentPage);
   const totalPages = Math.max(1, Math.ceil((cases[0]?.total_count ?? 0) / PAGE_SIZE));
 
   const pageLink = (target: number) => {
@@ -39,6 +40,8 @@ async function DashboardContent({ searchParams }: { searchParams: SearchParams }
           + New Divorce Case
         </Link>
       </header>
+
+      <Drafts drafts={drafts} userId={user.id} />
 
       {/* Search and Filters */}
       <DashboardFilters />

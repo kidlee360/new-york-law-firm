@@ -17,5 +17,7 @@ run "$here/00_stub.sql"
 run "$here/../migrations/20260512000000_baseline.sql"
 run "$here/10_old_data.sql"
 run "$here/../migrations/20261223000000_step1_foundation.sql"
+run "$here/../migrations/20261224000000_step3_intake.sql"
 run "$here/20_access.sql" 2>&1 | sed -E 's/^psql:[^ ]+ (NOTICE:  )?//'
+run "$here/30_intake.sql" 2>&1 | sed -E 's/^psql:[^ ]+ (NOTICE:  )?//'
 echo "All database checks passed."

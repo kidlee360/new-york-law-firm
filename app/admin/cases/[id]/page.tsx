@@ -30,6 +30,7 @@ async function getCaseDetails(id: string) {
     .select(`
       *,
       parties (*),
+      children (*),
       assets (*),
       deadlines (*),
       notes (*, profiles:user_id(full_name)),
@@ -40,6 +41,7 @@ async function getCaseDetails(id: string) {
     .eq('id', id)
     .order('due_date', { referencedTable: 'deadlines' })
     .order('id', { referencedTable: 'assets' })
+    .order('dob', { referencedTable: 'children' })
     .order('created_at', { referencedTable: 'expenses' })
     .single();
   if (isNotFound(error)) notFound();
@@ -67,6 +69,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
   const assigned = caseData.case_assignments ?? [];
   const unassigned = staff.filter((p) => !assigned.some((a: any) => a.user_id === p.id));
   const client = caseData.parties?.find((p: any) => p.is_client);
+  const incomes = (caseData.parties ?? []).filter((p: any) => p.annual_income !== null);
   const adverseParty = caseData.parties?.find((p: any) => !p.is_client);
 
   return (
@@ -193,8 +196,34 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                       />
                     </div>
                   </div>
+                  {incomes.length > 0 && (
+                    <p className="md:col-span-2 text-sm text-slate-500 dark:text-slate-400">
+                      Annual income: {incomes.map((p: any) => `${p.first_name} $${Number(p.annual_income).toLocaleString('en-US')}`).join(', ')}
+                    </p>
+                  )}
                 </div>
               </div>
+
+              {caseData.children.length > 0 && (
+                <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                  <h3 className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 font-semibold">Children</h3>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                    {caseData.children.map((c: any) => {
+                      const home = caseData.parties.find((p: any) => p.is_client === (c.current_custody_status === 'client'));
+                      return (
+                        <li key={c.id} className="flex flex-wrap justify-between gap-2 px-6 py-3">
+                          <span className="font-medium">{c.full_name}</span>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Born {formatDay(c.dob)}
+                            {c.current_custody_status && home && ` · lives with ${home.first_name}`}
+                            {!c.child_support_subject && ' · not in child support'}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
 
               {/* Assets Table */}
               <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-x-auto">
