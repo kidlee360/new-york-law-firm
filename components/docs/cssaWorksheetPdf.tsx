@@ -44,11 +44,11 @@ export const CSSAWorksheetPDF = ({
           <PDFText style={styles.value}>{caseData.case_number}</PDFText>
         </PDFView>
         <PDFView style={styles.row}>
-          <PDFText style={styles.label}>Plaintiff (Client):</PDFText>
+          <PDFText style={styles.label}>Plaintiff{caseData.client_role === 'defendant' ? '' : ' (Client)'}:</PDFText>
           <PDFText style={styles.value}>{caseData.plaintiff_name}</PDFText>
         </PDFView>
         <PDFView style={styles.row}>
-          <PDFText style={styles.label}>Defendant (Spouse):</PDFText>
+          <PDFText style={styles.label}>Defendant{caseData.client_role === 'defendant' ? ' (Client)' : ''}:</PDFText>
           <PDFText style={styles.value}>{caseData.defendant_name}</PDFText>
         </PDFView>
       </PDFView>

@@ -1,58 +1,62 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { Suspense } from "react";
-import { Breadcrumbs } from "@/components/breadcrumbs";
-import { requireStaff } from "@/lib/auth";
-import { createClient } from "@/lib/supabase/server";
-import { isNotFound } from "@/lib/supabase/errors";
+import { Trash2 } from "lucide-react";
+import DocumentDownloadButton from "@/components/documents/download-button";
+import type { Asset } from "@/components/docs/types";
+import { figuresOf, fullName, sidesOf } from "@/lib/case";
+import { formatTimestamp } from "@/lib/dates";
+import ActionButton from "../action-button";
+import { getCase, type CaseProps } from "../data";
+import FileUploadClient from "../file-upload-client";
+import { deleteDocument } from "../form/actions";
+import { Empty, Section } from "../section";
+import { ShareButton } from "../share-button";
 import { PdfButtons } from "./pdf-buttons";
 
-export const metadata: Metadata = { title: "Generate documents" };
+export const metadata: Metadata = { title: "Documents" };
 
-type Props = { params: Promise<{ id: string }> };
+type File = { id: string; file_name: string; file_path: string; file_size: number | null; category: string | null; visibility: string; created_at: string };
 
-async function Documents({ params }: Props) {
-  await requireStaff();
+export default async function CaseDocuments({ params }: CaseProps) {
   const { id } = await params;
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("cases")
-    .select("*, parties (first_name, last_name, is_client), assets (asset_type, estimated_value, description)")
-    .eq("id", id)
-    .single();
-  if (isNotFound(error)) notFound();
+  const { caseData, supabase } = await getCase(id);
+  const { data, error } = await supabase.from("cases")
+    .select("documents (id, file_name, file_path, file_size, category, visibility, created_at), assets (asset_type, estimated_value, description)")
+    .eq("id", id).order("created_at", { referencedTable: "documents", ascending: false })
+    .single<{ documents: File[]; assets: Asset[] }>();
   if (error) throw error;
-
-  const { parties, assets, ...caseData } = data;
-  const nameOf = (isClient: boolean) => {
-    const party = parties.find((p: { is_client: boolean }) => p.is_client === isClient);
-    return party ? `${party.first_name} ${party.last_name}` : "Unknown";
-  };
+  const { plaintiff, defendant, clientRole } = sidesOf(caseData.parties);
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-8 py-8 space-y-6">
-      <Breadcrumbs trail={[
-        { label: "Cases", href: "/admin/dashboard" },
-        { label: caseData.case_number || "Case", href: `/admin/cases/${id}` },
-        { label: "Generate documents" },
-      ]} />
-      <section className="max-w-2xl bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold">Generate documents</h1>
-          <p className="text-slate-500 dark:text-slate-400">
-            {nameOf(true)} v. {nameOf(false)}. Uses the details last saved on the case.
-          </p>
+    <div className="space-y-8">
+      <Section title="Files" aside={<FileUploadClient caseId={id} />}>
+        {!data.documents.length && <Empty>No documents uploaded yet.</Empty>}
+        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          {data.documents.map((d) => (
+            <li key={d.id} className="flex items-start justify-between gap-4 py-4 first:pt-0">
+              <div className="min-w-0 space-y-1 break-words">
+                <DocumentDownloadButton filePath={d.file_path} fileName={d.file_name} />
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {d.category} · {((d.file_size ?? 0) / 1024 / 1024).toFixed(2)} MB · {formatTimestamp(d.created_at)}
+                </p>
+                <ShareButton caseId={id} table="documents" id={d.id} shared={d.visibility === "shared"} />
+              </div>
+              <ActionButton action={deleteDocument.bind(null, id, d.id)} confirmMessage={`Permanently delete "${d.file_name}"?`}
+                label={`Delete ${d.file_name}`} className="p-1 text-slate-400 hover:text-red-600"><Trash2 className="h-4 w-4" /></ActionButton>
+            </li>
+          ))}
+        </ul>
+      </Section>
+
+      <Section title="Generate court forms">
+        <Empty>These use the details saved on the case. Check them before filing.</Empty>
+        <div className="max-w-md">
+          <PdfButtons assets={data.assets} caseData={{
+            case_number: caseData.case_number ?? "", court_index_number: caseData.court_index_number,
+            plaintiff_name: fullName(plaintiff), defendant_name: fullName(defendant), client_role: clientRole,
+            ...figuresOf(caseData).worksheet,
+          }} />
         </div>
-        <PdfButtons caseData={{ ...caseData, plaintiff_name: nameOf(true), defendant_name: nameOf(false) }} assets={assets} />
-      </section>
-    </main>
-  );
-}
-
-export default function DocumentsPage({ params }: Props) {
-  return (
-    <Suspense fallback={<div className="p-8 text-slate-500">Loading documents...</div>}>
-      <Documents params={params} />
-    </Suspense>
+      </Section>
+    </div>
   );
 }

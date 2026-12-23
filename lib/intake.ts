@@ -1,3 +1,4 @@
+import { todayInNewYork } from "./dates.ts";
 import { calculateNYChildSupport } from "../utils/childSupport2026.ts";
 import { calculateMaintenance } from "../utils/nyCalculations2026.ts";
 
@@ -15,8 +16,11 @@ const PERSON = {
 export type Person = typeof PERSON;
 export type Child = { full_name: string; dob: string; child_support_subject: boolean };
 export type Asset = { asset_type: string; description: string; estimated_value: string };
+export type Role = "plaintiff" | "defendant";
+export type ServiceMethod = "in_state" | "other";
 export type Intake = {
   step: Step;
+  client_role: Role;
   client: Person;
   spouse: Person;
   children: Child[];
@@ -24,8 +28,18 @@ export type Intake = {
   assets: Asset[];
   grounds: string;
   date_filed: string;
+  date_served: string;
+  service_method: ServiceMethod;
 };
 
+export const CLIENT_ROLES: Record<Role, string> = {
+  plaintiff: "Plaintiff (started the divorce)",
+  defendant: "Defendant (was served with papers)",
+};
+export const SERVICE_METHODS: Record<ServiceMethod, string> = {
+  in_state: "Handed to them in New York",
+  other: "Any other way",
+};
 export const GROUNDS: Record<string, string> = {
   "170.7": "Irretrievable Breakdown (No-fault)",
   "170.1": "Cruel and Inhuman Treatment",
@@ -54,6 +68,7 @@ export function readIntake(saved: unknown): Intake {
   const d = from(saved);
   return {
     step: oneOf(d.step, STEPS, "client"),
+    client_role: oneOf(d.client_role, ["plaintiff", "defendant"], "plaintiff"),
     client: person(d.client),
     spouse: person(d.spouse),
     children: list(d.children).map((c) => ({
@@ -66,6 +81,8 @@ export function readIntake(saved: unknown): Intake {
     })),
     grounds: oneOf(d.grounds, Object.keys(GROUNDS), "170.7"),
     date_filed: str(d.date_filed),
+    date_served: str(d.date_served),
+    service_method: oneOf(d.service_method, ["in_state", "other"], "in_state"),
   };
 }
 
@@ -83,11 +100,10 @@ export function toAmount(text: string): number | null {
 
 const badAmount = (text: string) => Number.isNaN(toAmount(text));
 const isBlankAsset = (a: Asset) => !a.description.trim() && !toAmount(a.estimated_value);
-const isRealDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day));
-const dayInNewYork = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+export const isRealDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(day));
 
 /** What still has to be fixed before the case can be opened, by step. */
-export function findProblems(d: Intake, today = dayInNewYork()): { step: Step; message: string }[] {
+export function findProblems(d: Intake, today = todayInNewYork()): { step: Step; message: string }[] {
   const found: { step: Step; message: string }[] = [];
   const add = (step: Step, when: boolean, message: string) => { if (when) found.push({ step, message }); };
 
@@ -106,6 +122,9 @@ export function findProblems(d: Intake, today = dayInNewYork()): { step: Step; m
   add("children", supported(d) > 0 && !d.children_live_with, "Choose who the children mainly live with.");
   d.assets.forEach((a, i) => add("finances", badAmount(a.estimated_value), `Enter the value of asset ${i + 1} as a number.`));
   add("filing", !!d.date_filed && !isRealDay(d.date_filed), "Check the filing date.");
+  const served = d.client_role === "defendant" ? d.date_served : "";
+  add("filing", !!served && !isRealDay(served), "Check the date the client was served.");
+  add("filing", !!served && !!d.date_filed && served < d.date_filed, "The client can't have been served before the filing date.");
   return found;
 }
 
@@ -113,19 +132,23 @@ const supported = (d: Intake) => d.children.filter((c) => c.child_support_subjec
 
 export type Support = { from: Side; annual: number; monthly: number; note?: string };
 
+export const estimate = (d: Intake) => estimateFrom({
+  client: toAmount(d.client.annual_income), spouse: toAmount(d.spouse.annual_income),
+  children: supported(d), liveWith: d.children_live_with,
+});
+
 /**
  * Guideline estimates. Null until both incomes are known. Only the higher earner can owe
  * guideline maintenance, so there's no need to ask who pays.
  */
-export function estimate(d: Intake): { maintenance: Support; childSupport: Support | null } | null {
-  const client = toAmount(d.client.annual_income);
-  const spouse = toAmount(d.spouse.annual_income);
+export function estimateFrom({ client, spouse, children, liveWith }: {
+  client: number | null; spouse: number | null; children: number; liveWith: Side | "";
+}): { maintenance: Support; childSupport: Support | null } | null {
   if (client === null || spouse === null || Number.isNaN(client) || Number.isNaN(spouse)) return null;
-  const children = supported(d);
-  if (children > 0 && !d.children_live_with) return null; // it changes both figures
+  if (children > 0 && !liveWith) return null; // it changes both figures
 
   const payor: Side = client >= spouse ? "client" : "spouse";
-  const paysChildSupport = children > 0 && d.children_live_with !== payor;
+  const paysChildSupport = children > 0 && liveWith !== payor;
   const m = calculateMaintenance(Math.max(client, spouse), Math.min(client, spouse), paysChildSupport);
   const maintenance: Support = {
     from: payor, annual: m.annual, monthly: m.monthly,
@@ -133,18 +156,18 @@ export function estimate(d: Intake): { maintenance: Support; childSupport: Suppo
   };
   if (!children) return { maintenance, childSupport: null };
 
-  const [custodial, other] = d.children_live_with === "client" ? [client, spouse] : [spouse, client];
+  const [custodial, other] = liveWith === "client" ? [client, spouse] : [spouse, client];
   const c = calculateNYChildSupport(custodial, other, children);
   return {
     maintenance,
     childSupport: {
-      from: d.children_live_with === "client" ? "spouse" : "client", annual: c.annual, monthly: c.monthly,
+      from: liveWith === "client" ? "spouse" : "client", annual: c.annual, monthly: c.monthly,
       note: c.isAboveCap ? "Combined income is above the $193,000 cap." : undefined,
     },
   };
 }
 
-const toCents = (n?: number) => (n === undefined ? null : Math.round(n * 100) / 100);
+export const toCents = (n?: number) => (n === undefined ? null : Math.round(n * 100) / 100);
 
 /** The case to open. Call only when findProblems() is empty. */
 export function toNewCase(d: Intake) {
@@ -153,8 +176,11 @@ export function toNewCase(d: Intake) {
   const income = { client: toAmount(d.client.annual_income), spouse: toAmount(d.spouse.annual_income) };
   const other: Side = d.children_live_with === "client" ? "spouse" : "client";
   return {
+    client_role: d.client_role,
     grounds: d.grounds,
     date_filed: d.date_filed,
+    date_served: d.client_role === "defendant" ? d.date_served : "",
+    service_method: d.client_role === "defendant" && d.date_served ? d.service_method : "",
     maintenance_guideline: toCents(figures?.maintenance.annual),
     child_support_guideline: toCents(figures?.childSupport?.annual),
     custodial_income: hasSupport && d.children_live_with ? income[d.children_live_with] : null,

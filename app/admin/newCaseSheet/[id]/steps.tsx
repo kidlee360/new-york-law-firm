@@ -1,11 +1,11 @@
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { calculateServiceDeadline, formatDay } from "@/lib/dates";
+import { calculateResponseDeadline, calculateServiceDeadline, formatDay } from "@/lib/dates";
 import {
-  ASSET_TYPES, estimate, GROUNDS, NEW_ASSET, NEW_CHILD, nameOf, toAmount,
+  ASSET_TYPES, CLIENT_ROLES, estimate, GROUNDS, NEW_ASSET, NEW_CHILD, nameOf, SERVICE_METHODS, toAmount,
   type Intake, type Person, type Side, type Step, type Support,
 } from "@/lib/intake";
-import { MoneyField, SelectField, TextField } from "./fields";
+import { MoneyField, SelectField, TextField } from "@/components/fields";
 
 export type Change = (changes: Partial<Intake>) => void;
 type StepProps = { intake: Intake; change: Change };
@@ -21,6 +21,10 @@ export function PersonStep({ intake, change, side }: StepProps & { side: Side })
   const field = (key: keyof Person) => ({ value: person[key], onChange: (value: string) => change({ [side]: { ...person, [key]: value } }) });
   return (
     <div className="grid grid-cols-1 sm:grid-cols-6 gap-4">
+      {side === "client" && (
+        <SelectField label="The client is the" className="sm:col-span-6 sm:max-w-xs" value={intake.client_role}
+          onChange={(v) => change({ client_role: v as Intake["client_role"] })} options={CLIENT_ROLES} />
+      )}
       <TextField label="First name" className="sm:col-span-3" {...field("first_name")} />
       <TextField label="Last name" className="sm:col-span-3" {...field("last_name")} />
       <TextField label="Email" type="email" className="sm:col-span-3" {...field("email")}
@@ -119,16 +123,25 @@ export function FinancesStep({ intake, change }: StepProps) {
 }
 
 export function FilingStep({ intake, change }: StepProps) {
-  const deadline = calculateServiceDeadline(intake.date_filed);
+  const isDefendant = intake.client_role === "defendant";
+  const deadline = isDefendant ? calculateResponseDeadline(intake.date_served, intake.service_method) : calculateServiceDeadline(intake.date_filed);
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <SelectField label="Grounds for divorce (NY DRL §170)" value={intake.grounds} onChange={(grounds) => change({ grounds })} options={GROUNDS} />
-      <TextField label="Date filed" type="date" value={intake.date_filed} onChange={(date_filed) => change({ date_filed })} hint="Leave blank if nothing has been filed yet." />
+      <TextField label="Date filed" type="date" value={intake.date_filed} onChange={(date_filed) => change({ date_filed })} hint={isDefendant ? "On the summons, if you have it." : "Leave blank if nothing has been filed yet."} />
+      {isDefendant && (
+        <>
+          <TextField label="Date the client was served" type="date" value={intake.date_served} onChange={(date_served) => change({ date_served })}
+            hint="If they weren't handed the papers, use the day service was legally complete." />
+          <SelectField label="How they were served" value={intake.service_method} options={SERVICE_METHODS}
+            onChange={(v) => change({ service_method: v as Intake["service_method"] })} />
+        </>
+      )}
       {deadline && (
         <div className="sm:col-span-2 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-900 rounded-lg text-amber-900 dark:text-amber-300">
-          <p className="text-sm font-medium">Service deadline (CPLR 306-b)</p>
+          <p className="text-sm font-medium">{isDefendant ? "Deadline to respond (CPLR 320)" : "Service deadline (CPLR 306-b)"}</p>
           <p className="text-lg font-bold">{formatDay(deadline, "long")}</p>
-          <p className="text-sm">120 days after filing. It&apos;s added to the case for you.</p>
+          <p className="text-sm">{isDefendant ? `${intake.service_method === "other" ? 30 : 20} days after service.` : "120 days after filing."} It&apos;s added to the case for you.</p>
         </div>
       )}
     </div>
@@ -142,7 +155,7 @@ export function ReviewStep({ intake, goTo }: { intake: Intake; goTo: (step: Step
     return n === null ? "Income not entered" : `Income ${money(n)} a year`;
   };
   const sections: [Step, string, string[]][] = [
-    ["client", "Client", [nameOf(intake.client), ...contact(intake.client)]],
+    ["client", "Client", [nameOf(intake.client), CLIENT_ROLES[intake.client_role], ...contact(intake.client)]],
     ["spouse", "Spouse", [nameOf(intake.spouse), ...contact(intake.spouse)]],
     ["children", "Children", intake.children.length
       ? [...intake.children.map((c) => `${c.full_name}${c.dob ? `, born ${formatDay(c.dob)}` : ""}${c.child_support_subject ? "" : " (not in child support)"}`),
@@ -150,7 +163,8 @@ export function ReviewStep({ intake, goTo }: { intake: Intake; goTo: (step: Step
       : ["None"]],
     ["finances", "Finances", [`Client: ${income("client")}`, `Spouse: ${income("spouse")}`,
       ...intake.assets.filter((a) => a.description || a.estimated_value).map((a) => `${ASSET_TYPES[a.asset_type]}: ${a.description || "no description"}, ${money(toAmount(a.estimated_value) || 0)}`)]],
-    ["filing", "Filing", [GROUNDS[intake.grounds], intake.date_filed ? `Filed ${formatDay(intake.date_filed)}` : "Not filed yet"]],
+    ["filing", "Filing", [GROUNDS[intake.grounds], intake.date_filed ? `Filed ${formatDay(intake.date_filed)}` : intake.client_role === "defendant" ? "Filing date not entered" : "Not filed yet",
+      intake.client_role !== "defendant" ? "" : intake.date_served ? `Served ${formatDay(intake.date_served)}. ${SERVICE_METHODS[intake.service_method]}.` : "Service date not entered"]],
   ];
   return (
     <div className="space-y-6">
