@@ -29,13 +29,13 @@ export const calculateNYChildSupport = (
   const combinedIncome = adjCustodial + adjNonCustodial;
 
   // 2. Determine the Pro-Rata Share (Percentage of total income)
-  const nonCustodialShareRatio = adjNonCustodial / combinedIncome;
+  const nonCustodialShareRatio = combinedIncome > 0 ? adjNonCustodial / combinedIncome : 0;
 
   // 3. Apply the 2026 Cap to the Combined Income
   const cappedCombinedIncome = Math.min(combinedIncome, INCOME_CAP_2026);
 
   // 4. Calculate the Total Child Support Obligation
-  const childPercentage = CSSA_PERCENTAGES[numChildren] || 0.35;
+  const childPercentage = numChildren < 1 ? 0 : CSSA_PERCENTAGES[numChildren] || 0.35;
   const totalObligation = cappedCombinedIncome * childPercentage;
 
   // 5. Determine the Non-Custodial Parent's Annual Payment

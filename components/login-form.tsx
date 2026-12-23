@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import { homePathFor } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -40,26 +41,19 @@ export function LoginForm({
         password,
       });
       if (error) throw error;
-      // Get the authenticated user role
-      const { data: { user} } = await supabase.auth.getUser();
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("role, is_active")
+        .eq("id", user?.id)
+        .single();
 
-      // The user object contains the user's ID, which we can use to query the profiles table for the user's role since the user's profile is linked to the user ID in the profiles table.
-      const { data: profile} = await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user?.id)
-      .single();
-
-      console.log("User profile:", profile?.role);
-      if (profile?.role === "attorney") {
-        router.push("/admin/dashboard");
-      } else if (profile?.role === "client") {
-        router.push("/client/portal");
-      }else {
-        router.push("/auth/login");
+      if (!profile?.is_active) {
+        await supabase.auth.signOut();
+        throw new Error("This account isn't active. Please contact the firm.");
       }
-      // Update this route to redirect to an authenticated route. The user already has an active session.
-      //router.push("/protected");
+      router.push(homePathFor(profile.role));
+      router.refresh();
     } catch (error: unknown) {
       setError(error instanceof Error ? error.message : "An error occurred");
     } finally {
@@ -129,13 +123,7 @@ export function LoginForm({
               </Button>
             </div>
             <div className="mt-4 text-center text-sm">
-              Don&apos;t have an account?{" "}
-              <Link
-                href="/auth/sign-up"
-                className="underline underline-offset-4"
-              >
-                Sign up
-              </Link>
+              Accounts are by invitation from the firm.
             </div>
           </form>
         </CardContent>

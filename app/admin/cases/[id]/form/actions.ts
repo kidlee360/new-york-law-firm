@@ -1,350 +1,202 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { requireAdmin, requireStaff } from '@/lib/auth'
+import { canInvite, explain, sendInvitation, type InviteResult } from '@/lib/invitations'
+import { createClient } from '@/lib/supabase/server'
 
-// Helper function to get user's role
-async function getUserRole(userId: string): Promise<string | null> {
-  const supabase = await createClient();
-  const { data: profile, error } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', userId)
-    .single();
-
-  if (error || !profile) {
-    return null;
-  }
-  return profile.role;
+// Every action checks for staff here. Which cases they may touch is enforced by the
+// database, which returns no rows for a case that isn't assigned to them.
+async function staffClient() {
+  const user = await requireStaff();
+  return { user, supabase: await createClient() };
 }
 
-export async function updateCase(id: string, formData: FormData) {
-  const supabase = await createClient()
-  
-  const updates = {
-    status: formData.get('status') as string,
-    case_number: formData.get('case_number') as string,
-    grounds: formData.get('grounds') as string,
-    maintenance_guideline: parseFloat(formData.get('maintenance_guideline') as string) || 0,
-    child_support_guideline: parseFloat(formData.get('child_support_guideline') as string) || 0,
+const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
+const amount = (value: unknown) => parseFloat(String(value)) || 0;
+const visibility = (shared: boolean) => (shared ? 'shared' : 'internal');
+
+/** Fails loudly if the database refused the change, instead of appearing to work. */
+function check(result: { data: unknown[] | null; error: { message: string } | null }, what: string) {
+  if (result.error) throw new Error(`Couldn't ${what}: ${result.error.message}`);
+  if (!result.data?.length) throw new Error(`Couldn't ${what}: you may no longer have access to it.`);
+}
+
+/** Collects fields named like assets[<id>][description] into one entry per row. */
+function rowsFrom(form: FormData, group: string, allowed: string[]) {
+  const rows = new Map<string, Record<string, string>>();
+  for (const [key, value] of form.entries()) {
+    const match = key.match(/^(\w+)\[([^\]]+)\]\[([^\]]+)\]$/);
+    if (!match || match[1] !== group || !allowed.includes(match[3])) continue;
+    rows.set(match[2], { ...rows.get(match[2]), [match[3]]: String(value) });
   }
+  return [...rows];
+}
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to update case details.');
+export async function updateCase(id: string, form: FormData) {
+  const { supabase } = await staffClient();
+
+  check(await supabase.from('cases').update({
+    status: text(form, 'status'),
+    case_number: text(form, 'case_number'),
+    grounds: text(form, 'grounds'),
+    date_filed: text(form, 'date_filed') || null,
+    court_index_number: text(form, 'court_index_number') || null,
+    maintenance_guideline: amount(form.get('maintenance_guideline')),
+    child_support_guideline: amount(form.get('child_support_guideline')),
+  }).eq('id', id).select('id'), 'save the case');
+
+  for (const [assetId, row] of rowsFrom(form, 'assets', ['asset_type', 'description', 'estimated_value'])) {
+    check(await supabase.from('assets')
+      .update({ ...row, estimated_value: amount(row.estimated_value) })
+      .eq('id', assetId).eq('case_id', id).select('id'), 'save an asset');
   }
-
-  // Update the main case details
-  const { error: caseError } = await supabase
-    .from('cases')
-    .update(updates)
-    .eq('id', id)
-
-  if (caseError) {
-    console.error('Update Case Error:', caseError);
-    throw new Error(`Failed to update case: ${caseError.message}`);
+  for (const [expenseId, row] of rowsFrom(form, 'expenses', ['category', 'description', 'amount'])) {
+    check(await supabase.from('expenses')
+      .update({ ...row, amount: amount(row.amount) })
+      .eq('id', expenseId).eq('case_id', id).select('id'), 'save an expense');
   }
-
-  // --- Handle Asset Updates ---
-  const assetsToUpdate: any[] = [];
-  // FormData entries are flat. We need to reconstruct the asset objects.
-  // Example: assets[0][id], assets[0][asset_type], assets[0][description], assets[0][estimated_value]
-  const assetMap = new Map<string, any>(); // Map to store assets by their index
-
-  for (const [key, value] of formData.entries()) {
-    const match = key.match(/^assets\[([^\]]+)\]\[([^\]]+)\]$/);
-    if (match) {
-      const index = match[1];
-      const field = match[2];
-      
-      if (!assetMap.has(index)) {
-        assetMap.set(index, { case_id: id }); // Initialize with case_id
-      }
-      const currentAsset = assetMap.get(index);
-
-      if (field === 'estimated_value') {
-        currentAsset[field] = parseFloat(value as string) || 0;
-      } else {
-        currentAsset[field] = value;
-      }
-    }
-  }
-
-  for (const asset of assetMap.values()) {
-    assetsToUpdate.push(asset);
-  }
-
-  // Perform updates for each asset
-  for (const asset of assetsToUpdate) {
-    const { id: assetId, ...assetUpdates } = asset; // Extract id for update, rest are updates
-    
-    if (assetId) { // Only update existing assets for now
-      const { error: assetError } = await supabase
-        .from('assets')
-        .update(assetUpdates)
-        .eq('id', assetId);
-
-      if (assetError) {
-        console.error(`Update Asset Error for ID ${assetId}:`, assetError);
-        throw new Error(`Failed to update asset ${assetId}: ${assetError.message}`);
-      }
-    }
-  }
-
-  // --- Handle Expense Updates ---
-  // Permissions check for expense updates
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to update expenses.');
-  }
-
-
-
-  const expenseMap = new Map<string, any>();
-  for (const [key, value] of formData.entries()) {
-    const match = key.match(/^expenses\[([^\]]+)\]\[([^\]]+)\]$/);
-    if (match) {
-      const index = match[1];
-      const field = match[2];
-      if (!expenseMap.has(index)) expenseMap.set(index, {});
-      const current = expenseMap.get(index);
-      if (field === 'amount') current[field] = parseFloat(value as string) || 0;
-      else current[field] = value;
-    }
-  }
-
-  for (const [expenseId, expenseUpdates] of expenseMap.entries()) {
-    const { error: expenseError } = await supabase
-      .from('expenses')
-      .update(expenseUpdates)
-      .eq('id', expenseId);
-
-    if (expenseError) {
-      console.error(`Update Expense Error for ID ${expenseId}:`, expenseError);
-      throw new Error(`Failed to update expense: ${expenseError.message}`);
-    }
-  }
-
-  revalidatePath(`/admin/cases/${id}`)
+  revalidatePath(`/admin/cases/${id}`);
 }
 
 export async function deleteCase(id: string) {
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || userRole !== 'admin') { // Only admin can delete a case
-    throw new Error('Forbidden: You do not have permission to delete cases.');
+  await requireAdmin();
+  const supabase = await createClient();
+
+  // Files aren't removed along with the database rows, so remove them first.
+  const { data: documents, error } = await supabase.from('documents').select('file_path').eq('case_id', id);
+  if (error) throw new Error(`Couldn't delete the case: ${error.message}`);
+  if (documents.length) {
+    const { error: filesError } = await supabase.storage.from('case-files').remove(documents.map((d) => d.file_path));
+    if (filesError) throw new Error(`Couldn't delete the case files: ${filesError.message}`);
   }
-
-  const { error } = await supabase
-    .from('cases')
-    .delete()
-    .eq('id', id)
-
-  if (error) {
-    console.error('Delete Error:', error)
-    return
-  }
-
-  redirect('/admin/dashboard')
+  check(await supabase.from('cases').delete().eq('id', id).select('id'), 'delete the case');
+  redirect('/admin/dashboard');
 }
 
-// NEW ACTION: Update Deadline Status
 export async function updateDeadlineStatus(caseId: string, deadlineId: string, completed: boolean) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to update deadline status.');
-  }
-
-  const { error } = await supabase
-    .from('deadlines')
-    .update({ completed: completed })
-    .eq('id', deadlineId);
-
-  if (error) {
-    console.error('Error updating deadline status:', error);
-    throw new Error(`Failed to update deadline status: ${error.message}`);
-  }
-
-  revalidatePath(`/admin/cases/${caseId}`); // Revalidate the case page to show updated status
+  const { supabase } = await staffClient();
+  check(await supabase.from('deadlines').update({ completed })
+    .eq('id', deadlineId).eq('case_id', caseId).select('id'), 'update the deadline');
+  revalidatePath(`/admin/cases/${caseId}`);
 }
 
-export async function addAsset(caseId: string, formData: FormData) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to add assets.');
-  }
-  
-  const data = {
+export async function addAsset(caseId: string, form: FormData) {
+  const { supabase } = await staffClient();
+  check(await supabase.from('assets').insert({
     case_id: caseId,
-    asset_type: formData.get('new_asset_type') as string,
-    description: formData.get('new_description') as string,
-    estimated_value: parseFloat(formData.get('new_value') as string) || 0,
-  };
-
-  const { error } = await supabase.from('assets').insert(data);
-  if (error) throw error;
-
+    asset_type: text(form, 'new_asset_type'),
+    description: text(form, 'new_description'),
+    estimated_value: amount(form.get('new_value')),
+  }).select('id'), 'add the asset');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
 export async function deleteAsset(caseId: string, assetId: string) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to delete assets.');
-  }
-  const { error } = await supabase.from('assets').delete().eq('id', assetId);
-
-  if (error) throw error;
-
+  const { supabase } = await staffClient();
+  check(await supabase.from('assets').delete().eq('id', assetId).eq('case_id', caseId).select('id'), 'delete the asset');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
-export async function addExpense(caseId: string, formData: FormData) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to add expenses.');
-  }
-  const data = {
+export async function addExpense(caseId: string, form: FormData) {
+  const { supabase } = await staffClient();
+  check(await supabase.from('expenses').insert({
     case_id: caseId,
-    category: formData.get('new_exp_category') as string,
-    description: formData.get('new_exp_description') as string,
-    amount: parseFloat(formData.get('new_exp_amount') as string) || 0,
-  };
-
-  const { error } = await supabase.from('expenses').insert(data);
-  if (error) throw error;
+    category: text(form, 'new_exp_category'),
+    description: text(form, 'new_exp_description'),
+    amount: amount(form.get('new_exp_amount')),
+  }).select('id'), 'add the expense');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
 export async function deleteExpense(caseId: string, expenseId: string) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to delete expenses.');
-  }
-  const { error } = await supabase.from('expenses').delete().eq('id', expenseId);
-
-  if (error) throw error;
+  const { supabase } = await staffClient();
+  check(await supabase.from('expenses').delete().eq('id', expenseId).eq('case_id', caseId).select('id'), 'delete the expense');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
-export async function addNote(caseId: string, formData: FormData) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const content = formData.get('note_content') as string;
-  
-  if (!content || !user) return;
-
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to add notes.');
-  }
-
-  const { error } = await supabase.from('notes').insert({
-    case_id: caseId,
-    content: content,
-    user_id: user.id
-  });
-
-  if (error) throw error;
+export async function addNote(caseId: string, form: FormData) {
+  const { supabase, user } = await staffClient();
+  const content = text(form, 'note_content');
+  if (!content) return;
+  check(await supabase.from('notes').insert({
+    case_id: caseId, content, user_id: user.id, visibility: visibility(form.get('note_shared') === 'on'),
+  }).select('id'), 'post the note');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
-export async function uploadDocument(caseId: string, formData: FormData) {
-  const supabase = await createClient();
-  const file = formData.get('file') as File;
-  const category = formData.get('category') as string;
-  const { data: { user } } = await supabase.auth.getUser();
+export async function setShared(caseId: string, table: 'notes' | 'documents', id: string, shared: boolean) {
+  const { supabase } = await staffClient();
+  if (table !== 'notes' && table !== 'documents') throw new Error('Unknown item.');
+  check(await supabase.from(table).update({ visibility: visibility(shared) })
+    .eq('id', id).eq('case_id', caseId).select('id'), 'change sharing');
+  revalidatePath(`/admin/cases/${caseId}`);
+}
 
-  if (!file || file.size === 0 || !user) return;
-
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to upload documents.');
-  }
-
-  // 1. Upload file to Storage
-  const fileExt = file.name.split('.').pop();
-  const storagePath = `${caseId}/${Date.now()}-${file.name}`;
-  
-  const { error: storageError } = await supabase.storage
-    .from('case-files')
-    .upload(storagePath, file);
-
-  if (storageError) throw storageError;
-
-  // 2. Insert metadata into Database
-  const { error: dbError } = await supabase.from('documents').insert({
+/** Records a file the browser has just uploaded straight to storage. */
+export async function recordDocument(caseId: string, file: {
+  path: string; name: string; size: number; type: string; category: string;
+}) {
+  const { supabase, user } = await staffClient();
+  check(await supabase.from('documents').insert({
     case_id: caseId,
-    file_path: storagePath,
+    file_path: file.path,
     file_name: file.name,
     file_size: file.size,
     content_type: file.type,
-    category: category || 'Discovery',
-    uploaded_by: user.id
-  });
-
-  if (dbError) throw dbError;
+    category: file.category || 'Discovery',
+    uploaded_by: user.id,
+  }).select('id'), 'save the document');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
-export async function deleteDocument(caseId: string, documentId: string, filePath: string) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) throw new Error('Unauthorized: User not logged in.');
-  const userRole = await getUserRole(user.id);
-  if (!userRole || (userRole !== 'admin' && userRole !== 'attorney' && userRole !== 'paralegal')) {
-    throw new Error('Forbidden: You do not have permission to delete documents.');
-  }
-  
-  // Delete from storage
-  const { error: storageError } = await supabase.storage
-    .from('case-files')
-    .remove([filePath]);
-    
-  if (storageError) throw storageError;
-
-  // Delete from DB
-  const { error: dbError } = await supabase.from('documents').delete().eq('id', documentId);
-  
-  if (dbError) throw dbError;
+export async function deleteDocument(caseId: string, documentId: string) {
+  const { supabase } = await staffClient();
+  const { data, error } = await supabase.from('documents').select('file_path')
+    .eq('id', documentId).eq('case_id', caseId).single();
+  if (error) throw new Error("Couldn't find that document.");
+  const { error: storageError } = await supabase.storage.from('case-files').remove([data.file_path]);
+  if (storageError) throw new Error(`Couldn't delete the file: ${storageError.message}`);
+  check(await supabase.from('documents').delete().eq('id', documentId).select('id'), 'delete the document');
   revalidatePath(`/admin/cases/${caseId}`);
 }
 
-export async function getSignedDocumentUrl(filePath: string): Promise<string | null> {
+export async function assignStaff(caseId: string, form: FormData) {
+  const admin = await requireAdmin();
+  const userId = text(form, 'assign_user_id');
+  if (!userId) return;
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return null; // Not strictly forbidden, but no signed URL for unauthenticated
-  const userRole = await getUserRole(user.id);
-  if (!userRole) return null; // No role, no access
-  // All authenticated users can view/download documents if they can access the case page
-  // A more granular check would ensure the user is linked to the case.
+  check(await supabase.from('case_assignments').insert({
+    case_id: caseId, user_id: userId, assigned_by: admin.id,
+  }).select('user_id'), 'assign that person');
+  revalidatePath(`/admin/cases/${caseId}`);
+}
 
-  const { data, error } = await supabase.storage
-    .from('case-files')
-    .createSignedUrl(filePath, 60 * 60); // URL valid for 1 hour
+export async function unassignStaff(caseId: string, userId: string) {
+  await requireAdmin();
+  const supabase = await createClient();
+  check(await supabase.from('case_assignments').delete()
+    .eq('case_id', caseId).eq('user_id', userId).select('user_id'), 'remove that person');
+  revalidatePath(`/admin/cases/${caseId}`);
+}
 
-  if (error) {
-    console.error('Error creating signed URL:', error);
-    return null;
-  }
-  return data.signedUrl;
+export async function inviteClient(caseId: string, partyId: string, _: InviteResult | null, form: FormData): Promise<InviteResult> {
+  const { supabase } = await staffClient();
+  const email = text(form, 'client_email').toLowerCase();
+  if (!email) return { ok: false, message: explain('EMAIL_REQUIRED') };
+
+  const { data: party, error: partyError } = await supabase.from('parties').update({ email })
+    .eq('id', partyId).eq('case_id', caseId).select('first_name, last_name').single();
+  if (partyError) return { ok: false, message: "Couldn't save the client's email address." };
+
+  if (!canInvite()) return { ok: false, message: "Invitations aren't set up yet: SUPABASE_SECRET_KEY is missing on the server." };
+  const { data: outcome, error } = await supabase.rpc('invite_client', { p_party: partyId });
+  if (error) return { ok: false, message: explain(error.message) };
+
+  const result: InviteResult = outcome === 'linked'
+    ? { ok: true, message: 'This client already has an account, so the case now appears in their portal.' }
+    : await sendInvitation(email, `${party.first_name} ${party.last_name}`);
+  revalidatePath(`/admin/cases/${caseId}`);
+  return result;
 }

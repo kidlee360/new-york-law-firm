@@ -1,3 +1,15 @@
+# LegalCase NY
+
+Case management for New York divorce practices. Next.js and Supabase.
+
+- **Going live or upgrading:** [docs/step-1-rollout.md](docs/step-1-rollout.md)
+- **Run locally:** copy `.env.example` to `.env.local`, fill it in, then `pnpm install` and `pnpm dev`
+- **Tests:** `pnpm test` and `pnpm test:db`
+
+---
+
+The rest of this file is from the starter template.
+
 <a href="https://demo-nextjs-with-supabase.vercel.app/">
   <img alt="Next.js and Supabase Starter Kit - the fastest way to build apps with Next.js and Supabase" src="https://demo-nextjs-with-supabase.vercel.app/opengraph-image.png">
   <h1 align="center">Next.js and Supabase Starter Kit</h1>

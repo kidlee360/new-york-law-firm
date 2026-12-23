@@ -17,6 +17,7 @@ export function DashboardFilters() {
     } else {
       params.delete(key);
     }
+    params.delete('page'); // a new search starts at the first page
 
     startTransition(() => {
       router.replace(`${pathname}?${params.toString()}`);

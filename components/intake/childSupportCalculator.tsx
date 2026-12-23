@@ -8,7 +8,7 @@ interface ChildSupportCalculatorProps {
 }
 
 export function ChildSupportCalculator({ onCalculate }: ChildSupportCalculatorProps) {
-  const [incomes, setIncomes] = useState({ custodial: 0, nonCustodial: 0, children: 1 });
+  const [incomes, setIncomes] = useState({ custodial: 0, nonCustodial: 0, children: 0 });
   const [result, setResult] = useState<ChildSupportCalculation | null>(null);
 
   useEffect(() => {
@@ -27,7 +27,7 @@ export function ChildSupportCalculator({ onCalculate }: ChildSupportCalculatorPr
       
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
         <div>
-          <label className="text-xs text-slate-400 uppercase font-bold">Client Income</label>
+          <label className="text-xs text-slate-400 uppercase font-bold">Custodial Parent Income</label>
           <input 
             type="number" 
             onChange={(e) => setIncomes({...incomes, custodial: Number(e.target.value)})}
@@ -35,7 +35,7 @@ export function ChildSupportCalculator({ onCalculate }: ChildSupportCalculatorPr
           />
         </div>
         <div>
-          <label className="text-xs text-slate-400 uppercase font-bold">Spouse Income</label>
+          <label className="text-xs text-slate-400 uppercase font-bold">Non-Custodial Parent Income</label>
           <input 
             type="number" 
             onChange={(e) => setIncomes({...incomes, nonCustodial: Number(e.target.value)})}
@@ -48,7 +48,7 @@ export function ChildSupportCalculator({ onCalculate }: ChildSupportCalculatorPr
             onChange={(e) => setIncomes({...incomes, children: Number(e.target.value)})}
             className="w-full bg-slate-800 border-slate-700 rounded p-2 mt-1"
           >
-            {[1,2,3,4,5].map(n => <option key={n} value={n}>{n}</option>)}
+            {[0,1,2,3,4,5].map(n => <option key={n} value={n}>{n === 5 ? "5 or more" : n}</option>)}
           </select>
         </div>
       </div>

@@ -1,27 +1,35 @@
 "use client";
 
-import { useState, useCallback } from "react";
-import { performConflictCheck } from "./queries";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useState, useCallback, useRef } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
-import { calculateServiceDeadline } from "./utils";
 import { toast } from "sonner";
-import { createNewNYCase, saveCaseAssets } from "./queries";
 import { AssetTracker } from "@/components/intake/assetTracker";
 import { ChildSupportCalculator } from "@/components/intake/childSupportCalculator";
 import { MaintenanceCalculator } from "@/components/intake/maintenanceCalculator";
-import { MaintenanceCalculation } from "@/utils/nyCalculations2026";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { calculateServiceDeadline, formatDay } from "@/lib/dates";
 import { ChildSupportCalculation } from "@/utils/childSupport2026";
-import Link from "next/link";
+import { MaintenanceCalculation } from "@/utils/nyCalculations2026";
+import { checkConflicts, createCase, type ConflictMatch } from "./queries";
 
-type ConflictResult = {
-  hasConflict: boolean;
-  matches: any[];
-  error: any;
-};
+type ConflictState = { checking: boolean; failed: boolean; matches: ConflictMatch[] };
+const NO_CONFLICT: ConflictState = { checking: false, failed: false, matches: [] };
+
+function splitName(name: string) {
+  const [first = "", ...rest] = name.trim().split(/\s+/);
+  return { first_name: first, last_name: rest.join(" ") };
+}
 
 export default function NewCaseSheet() {
-  const [conflict, setConflict] = useState<ConflictResult | null>(null);
+  const router = useRouter();
+  const [conflicts, setConflicts] = useState<Record<"client" | "spouse", ConflictState>>({ client: NO_CONFLICT, spouse: NO_CONFLICT });
+  const [conflictReviewed, setConflictReviewed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const latestCheck = useRef({ client: 0, spouse: 0 });
+  const timers = useRef<Partial<Record<"client" | "spouse", ReturnType<typeof setTimeout>>>>({});
   const [dateFiled, setDateFiled] = useState("");
   const [clientName, setClientName] = useState("");
   const [clientAddress1, setClientAddress1] = useState("");
@@ -39,7 +47,7 @@ export default function NewCaseSheet() {
   const [spouseZip, setSpouseZip] = useState("");
   const [spousePhone, setSpousePhone] = useState("");
   const [spouseEmail, setSpouseEmail] = useState("");
-  const [deadlinePreview, setDeadlinePreview] = useState("");
+  const deadlinePreview = calculateServiceDeadline(dateFiled);
   const [selectedGrounds, setSelectedGrounds] = useState("170.7");
   const [assets, setAssets] = useState<any[]>([]);
   const [financials, setFinancials] = useState({
@@ -47,7 +55,7 @@ export default function NewCaseSheet() {
     childSupport: null as ChildSupportCalculation | null,
     custodialIncome: 0,
     nonCustodialIncome: 0,
-    numChildren: 1
+    numChildren: 0
   });
 
   // Stable handlers to prevent infinite re-render loops in estimators
@@ -70,85 +78,70 @@ export default function NewCaseSheet() {
     }));
   }, []);
 
-  const handleNameSearch = async (name: string) => {
-    if (name.length > 3) {
-      const result = await performConflictCheck(name);
-      setConflict(result);
-    } else {
-      setConflict(null);
-    }
+  const handleNameSearch = (side: "client" | "spouse", name: string) => {
+    const update = (state: ConflictState) => setConflicts((prev) => ({ ...prev, [side]: state }));
+    const check = ++latestCheck.current[side];
+    clearTimeout(timers.current[side]);
+    setConflictReviewed(false);
+    if (name.trim().length < 2) return update(NO_CONFLICT);
+
+    update({ ...NO_CONFLICT, checking: true });
+    timers.current[side] = setTimeout(async () => {
+      const result = await checkConflicts(name).catch(() => null);
+      if (check !== latestCheck.current[side]) return; // the name has changed since
+      update({ checking: false, failed: !result, matches: result ?? [] });
+    }, 300);
   };
 
-  const handleDateChange = (date: string) => {
-    setDateFiled(date);
-    if (date) {
-      const deadline = calculateServiceDeadline(date);
-      setDeadlinePreview(deadline);
-    }
-  };
+  const matches = [...conflicts.client.matches, ...conflicts.spouse.matches];
+  const hiddenMatches = matches.filter((m) => !m.case_id).length;
+  const checking = conflicts.client.checking || conflicts.spouse.checking;
+  const checkFailed = conflicts.client.failed || conflicts.spouse.failed;
 
   const handleSaveCase = async () => {
-    try {
-      const caseData = {
-        case_number: `MAT-${Date.now().toString().slice(-6)}`,
-        grounds: selectedGrounds,
-        status: 'intake',
-        maintenance_guideline: financials.maintenance?.annual,
-        child_support_guideline: financials.childSupport?.annual,
-        custodial_income: financials.custodialIncome,
-        non_custodial_income: financials.nonCustodialIncome,
-        children_count: financials.numChildren,
-        date_filed: dateFiled || null,
-      };
-
-      const clientPartyData = {
-        first_name: clientName.split(' ')[0] || clientName,
-        last_name: clientName.split(' ').slice(1).join(' ') || '',
-        email: clientEmail,
-        phone: clientPhone,
-        address_line_1: clientAddress1,
-        address_line_2: clientAddress2,
-        city: clientCity,
-        state: clientState,
-        zip_code: clientZip,
-        is_client: true,
-        role: 'plaintiff', // Assuming client is always plaintiff
-      };
-
-      const spousePartyData = {
-        first_name: spouseName.split(' ')[0] || spouseName,
-        last_name: spouseName.split(' ').slice(1).join(' ') || '',
-        email: spouseEmail,
-        phone: spousePhone,
-        address_line_1: spouseAddress1,
-        address_line_2: spouseAddress2,
-        city: spouseCity,
-        state: spouseState,
-        zip_code: spouseZip,
-        is_client: false,
-        role: 'defendant', // Assuming spouse is always defendant
-      };
-
-      const newCase = await createNewNYCase(caseData, deadlinePreview, clientPartyData, spousePartyData);
-
-      if (assets.length > 0) {
-        await saveCaseAssets(newCase.id, assets);
-      }
-
-      toast.success("Case file created successfully.");
-
-      toast.error("Action Required: Automatic Orders", {
-        description: "Under NY DRL §236, the plaintiff is now bound by Automatic Orders. You must serve the notice on the defendant immediately.",
-        duration: 10000,
-        action: {
-          label: "Download Notice",
-          onClick: () => window.open(`/admin/newCaseSheet/pdfDownload?case_number=${newCase.case_number}`, '_blank'),
-        },
-      });
-
-    } catch (error) {
-      toast.error("Failed to create case. Please check database logs.");
+    const client = splitName(clientName);
+    const spouse = splitName(spouseName);
+    if (!client.last_name || !spouse.last_name) {
+      setSaveError("Enter a first and last name for both the client and the spouse.");
+      return;
     }
+    setSaving(true);
+    setSaveError(null);
+    const hasChildren = financials.numChildren > 0;
+    const result = await createCase({
+      grounds: selectedGrounds,
+      date_filed: dateFiled,
+      conflict_reviewed: conflictReviewed,
+      maintenance_guideline: financials.maintenance?.annual ?? null,
+      child_support_guideline: hasChildren ? financials.childSupport?.annual ?? null : null,
+      custodial_income: financials.custodialIncome,
+      non_custodial_income: financials.nonCustodialIncome,
+      children_count: financials.numChildren,
+      client: {
+        ...client, email: clientEmail, phone: clientPhone, address_line_1: clientAddress1,
+        address_line_2: clientAddress2, city: clientCity, state: clientState, zip_code: clientZip,
+      },
+      spouse: {
+        ...spouse, email: spouseEmail, phone: spousePhone, address_line_1: spouseAddress1,
+        address_line_2: spouseAddress2, city: spouseCity, state: spouseState, zip_code: spouseZip,
+      },
+      // Skip the blank row the form starts with.
+      assets: assets
+        .filter((a) => a.desc.trim() || a.value > 0)
+        .map((a) => ({ asset_type: a.type, description: a.desc, estimated_value: a.value })),
+    }).catch(() => ({ ok: false as const, message: "The case couldn't be saved. Please try again." }));
+
+    if (!result.ok) {
+      setSaveError(result.message);
+      setSaving(false);
+      return;
+    }
+    toast.success(`Case ${result.caseNumber} created.`);
+    toast.warning("Action required: Automatic Orders", {
+      description: "Under NY DRL §236, the plaintiff is bound by the Automatic Orders on filing. Serve the notice on the defendant with the summons.",
+      duration: 10000,
+    });
+    router.push(`/admin/cases/${result.id}`);
   };
 
   return (
@@ -181,7 +174,10 @@ export default function NewCaseSheet() {
                     className="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 p-3 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all"
                     placeholder="First & Last Name"
                     value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
+                    onChange={(e) => {
+                      setClientName(e.target.value);
+                      handleNameSearch("client", e.target.value);
+                    }}
                   />
                 </div>
                 <div className="space-y-3">
@@ -192,7 +188,7 @@ export default function NewCaseSheet() {
                     value={spouseName}
                     onChange={(e) => {
                       setSpouseName(e.target.value);
-                      handleNameSearch(e.target.value);
+                      handleNameSearch("spouse", e.target.value);
                     }}
                   />
                 </div>
@@ -266,11 +262,31 @@ export default function NewCaseSheet() {
                 </div>
               </div>
 
-              {conflict?.hasConflict && (
-                <Alert variant="destructive" className="bg-red-50 dark:bg-red-900/20 text-red-900 dark:text-red-400 border-red-200 dark:border-red-900">
+              {checkFailed && (
+                <Alert variant="destructive" className="bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900">
                   <AlertTriangle className="h-4 w-4" />
                   <AlertDescription>
-                    <strong>Conflict Warning:</strong> {conflict.matches[0].full_name} was found in Case #{conflict.matches[0].case_id.slice(0,8)}.
+                    <strong>The conflict check didn&apos;t run.</strong> Edit the name to try again. Don&apos;t treat this as &quot;no conflict&quot;.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {matches.length > 0 && (
+                <Alert variant="destructive" className="bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>
+                    <strong>Possible conflict of interest</strong>
+                    <ul className="list-disc pl-5 my-2">
+                      {matches.filter((m) => m.case_id).map((m, i) => (
+                        <li key={i}>{m.full_name} was the {m.was_client ? "client" : "opposing spouse"} in case {m.case_number}.</li>
+                      ))}
+                      {hiddenMatches > 0 && (
+                        <li>{hiddenMatches} match{hiddenMatches > 1 ? "es" : ""} in cases you aren&apos;t assigned to. Ask an admin to check.</li>
+                      )}
+                    </ul>
+                    <label className="flex items-center gap-2 font-medium">
+                      <input type="checkbox" checked={conflictReviewed} onChange={(e) => setConflictReviewed(e.target.checked)} />
+                      An attorney has reviewed this and cleared it
+                    </label>
                   </AlertDescription>
                 </Alert>
               )}
@@ -296,7 +312,8 @@ export default function NewCaseSheet() {
               <input
                 type="date"
                 className="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 p-3 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                onChange={(e) => handleDateChange(e.target.value)}
+                value={dateFiled}
+                onChange={(e) => setDateFiled(e.target.value)}
               />
               {deadlinePreview && (
                 <div className="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-900 rounded-lg transition-colors">
@@ -304,9 +321,7 @@ export default function NewCaseSheet() {
                     CPLR 306-b Deadline
                   </p>
                   <p className="text-lg font-bold text-amber-900 dark:text-amber-300 mt-1">
-                    {new Date(deadlinePreview).toLocaleDateString('en-US', {
-                      month: 'long', day: 'numeric', year: 'numeric'
-                    })}</p>
+                    {formatDay(deadlinePreview, 'long')}</p>
                   <p className="text-sm text-amber-700 dark:text-amber-500 mt-1">
                     Service must be completed and affidavit filed by this date.
                   </p>
@@ -330,12 +345,13 @@ export default function NewCaseSheet() {
 
             {/* Submit Button */}
             <div className="pt-4 border-t border-slate-200 dark:border-slate-800 transition-colors">
+              {saveError && <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{saveError}</p>}
               <button
-                disabled={conflict?.hasConflict}
+                disabled={saving || checking || checkFailed || (matches.length > 0 && !conflictReviewed)}
                 className="w-full bg-slate-900 dark:bg-blue-600 text-white py-4 rounded-lg font-semibold disabled:bg-slate-300 dark:disabled:bg-slate-800 dark:disabled:text-slate-600 hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors"
                 onClick={handleSaveCase}
               >
-                Open Case File
+                {saving ? "Opening..." : "Open Case File"}
               </button>
             </div>
           </div>

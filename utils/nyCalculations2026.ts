@@ -9,15 +9,25 @@ const CAPS = {
 export interface MaintenanceCalculation {
   annual: number;
   monthly: number;
-  formatted: string;
   isLowIncomeAdjustment: boolean;
 }
 
-export const calculateMaintenance = (payorIncome: number, payeeIncome: number): MaintenanceCalculation => {
+/**
+ * DRL §236(B)(6) uses two formulas. The lower one applies only when the payor will
+ * also pay child support to the payee for children of the marriage.
+ */
+export const calculateMaintenance = (
+  payorIncome: number,
+  payeeIncome: number,
+  payorPaysChildSupport: boolean,
+): MaintenanceCalculation => {
   const cappedPayorIncome = Math.min(payorIncome, CAPS.MAINTENANCE);
   
-  // Formula A: 20% of payor up to cap - 25% of payee
-  const resultA = (cappedPayorIncome * 0.20) - (payeeIncome * 0.25);
+  // Formula A: with child support, 20% of payor - 25% of payee.
+  // Without it, 30% of payor - 20% of payee. Payor income counts up to the cap.
+  const resultA = payorPaysChildSupport
+    ? (cappedPayorIncome * 0.20) - (payeeIncome * 0.25)
+    : (cappedPayorIncome * 0.30) - (payeeIncome * 0.20);
   
   // Formula B: 40% of combined income - payee income
   const resultB = ((cappedPayorIncome + payeeIncome) * 0.40) - payeeIncome;
@@ -33,7 +43,6 @@ export const calculateMaintenance = (payorIncome: number, payeeIncome: number): 
   return {
     annual: annualGuideline,
     monthly: annualGuideline / 12,
-    formatted: annualGuideline.toLocaleString('en-US', { style: 'currency', currency: 'USD' }),
     isLowIncomeAdjustment
   };
 };

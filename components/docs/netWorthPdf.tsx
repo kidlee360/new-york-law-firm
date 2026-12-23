@@ -35,7 +35,7 @@ export const NetWorthPDF = ({ caseData, assets }: NetWorthPDFProps) => (
           <PDFText>Defendant: {caseData.defendant_name}</PDFText>
         </PDFView>
         <PDFView style={{ width: 150, borderLeft: '1pt solid black', paddingLeft: 10 }}>
-          <PDFText>Index No: {caseData.case_number}</PDFText>
+          <PDFText>Index No: {caseData.court_index_number || '________________'}</PDFText>
           <PDFText style={{ marginTop: 10 }}>STATEMENT OF NET WORTH</PDFText>
         </PDFView>
       </PDFView>

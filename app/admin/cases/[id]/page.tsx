@@ -1,58 +1,26 @@
-
-import { createClient } from '@/lib/supabase/server';
-import { notFound, redirect } from 'next/navigation';
-import Link from 'next/link';
-import { 
-  Scale, 
-  User, 
-  Calendar, 
-  FileText, 
-  ArrowLeft, 
-  Download,
-  DollarSign,
-  Check,
-  Briefcase,
-  Save,
-  CheckCircle2,
-  Trash2,
-  Plus,
-  MessageSquare,
-  PlusCircle,
-  FolderOpen,
-  Receipt,
-  Loader2
-} from "lucide-react";
-import { updateCase, deleteCase, updateDeadlineStatus, addAsset, addNote, uploadDocument, deleteDocument, deleteAsset, addExpense, deleteExpense } from './form/actions';
-import { SubmitButton } from './submit-button'; // Import the new SubmitButton
-import ConfirmButton from './confirm-button';
-import DocumentDownloadButton from './document-download-button';
-import FileUploadClient from './file-upload-client';
 import React, { Suspense } from 'react';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ArrowLeft, Download, DollarSign, Check, Save, Trash2, Plus, MessageSquare, PlusCircle, FolderOpen, Receipt } from 'lucide-react';
+import DocumentDownloadButton from '@/components/documents/download-button';
+import { requireStaff } from '@/lib/auth';
+import { formatDay, formatTimestamp } from '@/lib/dates';
+import { createClient } from '@/lib/supabase/server';
+import ActionButton from './action-button';
+import { ClientAccess } from './client-access';
+import FileUploadClient from './file-upload-client';
+import {
+  addAsset, addExpense, addNote, assignStaff, deleteAsset, deleteCase, deleteDocument,
+  deleteExpense, setShared, unassignStaff, updateCase, updateDeadlineStatus,
+} from './form/actions';
+import { SubmitButton } from './submit-button';
 
 async function getCaseDetails(id: string) {
+  const user = await requireStaff();
   const supabase = await createClient();
 
-  // Fetch current authenticated user
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError || !user) {
-    redirect('/auth/login'); // User not authenticated
-  }
-
-  // Fetch user's role from profiles table
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  if (profileError || !profile) {
-    console.error('Error fetching user profile:', profileError);
-    redirect('/auth/login'); // Or handle as unauthorized
-  }
-
-  const currentUserRole = profile.role;
-
-  const { data: caseDataResult, error: caseError } = await supabase
+  // The database only returns this case if the user is an admin or is assigned to it.
+  const { data: caseData, error } = await supabase
     .from('cases')
     .select(`
       *,
@@ -61,39 +29,26 @@ async function getCaseDetails(id: string) {
       deadlines (*),
       notes (*, profiles:user_id(full_name)),
       documents (*, profiles:uploaded_by(full_name)),
-      expenses (*)
+      expenses (*),
+      case_assignments (user_id, profiles:user_id(full_name, email))
     `)
     .eq('id', id)
+    .order('due_date', { referencedTable: 'deadlines' })
+    .order('id', { referencedTable: 'assets' })
+    .order('created_at', { referencedTable: 'expenses' })
     .single();
+  if (error || !caseData) notFound();
 
-  if (caseError || !caseDataResult) {
-    notFound(); // Case not found or other error
-  }
+  const { data: staff } = user.role === 'admin'
+    ? await supabase.from('profiles').select('id, full_name, email').neq('role', 'client').eq('is_active', true).order('full_name')
+    : { data: null };
 
-  // Security: If user is a client, verify they are a party to this specific case
-  if (profile.role === 'client') {
-    const isUserInCase = caseDataResult.parties?.some((p: any) => p.email === user.email);
-    if (!isUserInCase) {
-      redirect('/unauthorized'); // Or a generic portal page
-    }
-  }
-
-  return { caseData: caseDataResult, currentUserRole, currentUserId: user.id };
+  return { caseData, isAdmin: user.role === 'admin', staff: staff ?? [] };
 }
 
 async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { caseData, currentUserRole, currentUserId } = await getCaseDetails(id);
-
-  // Determine permissions based on role
-  const isAdmin = currentUserRole === 'admin';
-  const isAttorneyOrParalegal = currentUserRole === 'attorney' || currentUserRole === 'paralegal';
-  const isClient = currentUserRole === 'client';
-
-  // Simplified permission flags for UI. Server actions will have their own checks.
-  const canModifyCaseDetails = isAdmin || isAttorneyOrParalegal;
-  const canDeleteCase = isAdmin; // Only admin can delete a whole case
-  const canManageAssetsExpensesDocsNotesDeadlines = isAdmin || isAttorneyOrParalegal || currentUserRole === 'paralegal';
+  const { caseData, isAdmin, staff } = await getCaseDetails(id);
 
   const updateAction = updateCase.bind(null, id);
   const deleteAction = deleteCase.bind(null, id);
@@ -103,8 +58,8 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
   const addExpenseAction = addExpense.bind(null, id);
   const deleteExpenseAction = deleteExpense.bind(null, id);
 
-  const uploadDocAction = uploadDocument.bind(null, id);
-
+  const assigned = caseData.case_assignments ?? [];
+  const unassigned = staff.filter((p) => !assigned.some((a: any) => a.user_id === p.id));
   const client = caseData.parties?.find((p: any) => p.is_client);
   const adverseParty = caseData.parties?.find((p: any) => !p.is_client);
 
@@ -113,7 +68,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
         {/* Top Navigation Bar */}
         <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-8 py-4">
           <div className="max-w-7xl mx-auto flex justify-between items-center">
-            <Link href={isClient ? "/client/portal" : "/admin/dashboard"} className="flex items-center gap-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors">
+            <Link href="/admin/dashboard" className="flex items-center gap-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors">
               <ArrowLeft className="h-4 w-4" />
               <span className="text-sm font-medium">Back to Dashboard</span>
             </Link>
@@ -123,31 +78,20 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                 icon={<Save className="h-4 w-4" />}
                 loadingText="Saving..."
                 className="flex items-center gap-2 bg-blue-600 dark:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 dark:hover:bg-blue-600 transition-colors"
-                disabled={!canModifyCaseDetails} // Disable if not allowed to modify
               >
                 Save Changes
               </SubmitButton>
-              <ConfirmButton 
+              {isAdmin && (
+              <ActionButton 
                 action={deleteAction}
-                form="case-form"
                 confirmMessage="Are you sure you want to delete this entire case? This action cannot be undone."
                 className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                 loadingText="Deleting Case..."
-                loadingIcon={<Loader2 className="h-4 w-4 animate-spin" />}
-                disabled={!canDeleteCase} // Only admin can delete
               >
                 <Trash2 className="h-4 w-4" />
                 Delete
-              </ConfirmButton>
-              {isClient ? (
-                <div 
-                  className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 px-4 py-2 rounded-lg text-sm font-medium cursor-not-allowed"
-                  title="Clients cannot generate documents"
-                >
-                  <Download className="h-4 w-4" />
-                  Generate Documents
-                </div>
-              ) : (
+              </ActionButton>
+              )}
                 <Link 
                   href={`/admin/newCaseSheet/pdfDownload?case_number=${caseData.case_number}`}
                   className="flex items-center gap-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
@@ -155,7 +99,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                   <Download className="h-4 w-4" />
                   Generate Documents
                 </Link>
-              )}
             </div>
           </div>
         </div>
@@ -166,11 +109,12 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
           <div className="flex justify-between items-start">
             <div>
               <div className="flex items-center gap-3 mb-2">
+                {/* The key makes the menu show the saved value: form resets would restore the first one. */}
                 <select 
+                  key={caseData.status}
                   name="status"
                   defaultValue={caseData.status}
                   className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold px-2 py-0.5 rounded uppercase border-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-                  disabled={!canModifyCaseDetails}
                 >
                   <option value="intake">Intake</option>
                   <option value="pending">Pending</option>
@@ -182,7 +126,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                   name="case_number"
                   defaultValue={caseData.case_number}
                   className="text-slate-400 dark:text-slate-500 font-mono text-sm bg-transparent border-none p-0 focus:ring-0 w-32"
-                  readOnly={!canModifyCaseDetails}
                 />
               </div>
               <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">
@@ -194,8 +137,17 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                   name="grounds" 
                   defaultValue={caseData.grounds} 
                   className="bg-transparent border-none p-0 focus:ring-0 font-medium text-slate-700 dark:text-slate-300 w-24" 
-                  readOnly={!canModifyCaseDetails}
                 />
+              </div>
+              <div className="flex flex-wrap gap-6 mt-4 text-sm text-slate-600 dark:text-slate-400">
+                <label className="flex items-center gap-2">
+                  Date filed
+                  <input type="date" name="date_filed" defaultValue={caseData.date_filed ?? ''} className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md px-2 py-1" />
+                </label>
+                <label className="flex items-center gap-2">
+                  Court index no.
+                  <input name="court_index_number" defaultValue={caseData.court_index_number ?? ''} placeholder="Not assigned" className="border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 rounded-md px-2 py-1" />
+                </label>
               </div>
             </div>
           </div>
@@ -222,7 +174,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                         step="0.01"
                         defaultValue={caseData.maintenance_guideline}
                         className="bg-transparent border-none p-0 focus:ring-0 font-bold w-full"
-                        readOnly={!canModifyCaseDetails}
                       />
                     </div>
                   </div>
@@ -236,7 +187,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                         step="0.01"
                         defaultValue={caseData.child_support_guideline}
                         className="bg-transparent border-none p-0 focus:ring-0 font-bold w-full"
-                        readOnly={!canModifyCaseDetails}
                       />
                     </div>
                   </div>
@@ -263,10 +213,10 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                         <td className="px-6 py-4 text-sm capitalize text-slate-700 dark:text-slate-300">
                           <input type="hidden" name={`assets[${asset.id}][id]`} value={asset.id} />
                           <select
+                            key={asset.asset_type}
                             name={`assets[${asset.id}][asset_type]`}
                             defaultValue={asset.asset_type}
                             className="bg-transparent border-none p-0 focus:ring-0 w-full cursor-pointer"
-                            disabled={!canManageAssetsExpensesDocsNotesDeadlines}
                           >
                             <option value="real_estate">Real Estate</option>
                             <option value="bank_account">Bank Account</option>
@@ -281,7 +231,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                             name={`assets[${asset.id}][description]`}
                             defaultValue={asset.description}
                             className="bg-transparent border-none p-0 focus:ring-0 w-full"
-                            readOnly={!canManageAssetsExpensesDocsNotesDeadlines}
                           />
                         </td>
                         <td className="px-6 py-4 text-sm text-right font-medium text-slate-900 dark:text-slate-100">
@@ -293,33 +242,30 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                               step="0.01"
                               defaultValue={asset.estimated_value}
                               className="bg-transparent border-none p-0 focus:ring-0 font-medium text-right w-24"
-                              readOnly={!canManageAssetsExpensesDocsNotesDeadlines}
                             />
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right">
-                          <ConfirmButton 
+                          <ActionButton 
                             action={deleteAssetAction.bind(null, asset.id)}
                             confirmMessage="Delete this asset from the registry?"
+                            label="Delete asset"
                             className="text-slate-300 dark:text-slate-600 hover:text-red-600 transition-colors"
-                            loadingText="Deleting..."
-                            loadingIcon={<Loader2 className="h-4 w-4 animate-spin" />}
-                            disabled={!canManageAssetsExpensesDocsNotesDeadlines}
                           >
                             <Trash2 className="h-4 w-4" />
-                          </ConfirmButton>
+                          </ActionButton>
                         </td>
                       </tr>
                     ))}
                     {/* Quick Add Asset Row */}
-                    {canManageAssetsExpensesDocsNotesDeadlines && (
-                      <tr className="bg-blue-50/30 dark:bg-blue-900/10">
+                                          <tr className="bg-blue-50/30 dark:bg-blue-900/10">
                       <td className="px-6 py-3">
                         <select name="new_asset_type" className="bg-transparent border-dashed border-slate-300 dark:border-slate-700 rounded text-sm w-full focus:ring-blue-500 dark:text-slate-300">
                           <option value="real_estate">Real Estate</option>
                           <option value="bank_account">Bank Account</option>
                           <option value="investment">Investment</option>
                           <option value="retirement">Retirement</option>
+                          <option value="vehicle">Vehicle</option>
                           <option value="other">Other</option>
                         </select>
                       </td>
@@ -330,18 +276,18 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                         <div className="flex items-center gap-2">
                           <span className="text-slate-400 dark:text-slate-500 text-sm">$</span>
                           <input name="new_value" type="number" placeholder="0.00" className="bg-transparent border-dashed border-slate-300 dark:border-slate-700 rounded text-sm w-24 text-right dark:text-slate-300" />
-                          <button 
-                            formAction={addAssetAction}
+                          <ActionButton
+                            action={addAssetAction}
+                            label="Add asset"
+                            clears={['new_description', 'new_value']}
                             className="p-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-                            disabled={!canManageAssetsExpensesDocsNotesDeadlines}
                           >
                             <Plus className="h-4 w-4" />
-                          </button>
+                          </ActionButton>
                         </div>
                       </td>
                       <td></td>
                     </tr>
-                    )}
                   </tbody>
                 </table>
               </div>
@@ -371,7 +317,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                             name={`expenses[${exp.id}][category]`}
                             defaultValue={exp.category}
                             className="bg-transparent border-none p-0 focus:ring-0 w-full"
-                            readOnly={!canManageAssetsExpensesDocsNotesDeadlines}
                           />
                         </td>
                         <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
@@ -379,7 +324,6 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                             name={`expenses[${exp.id}][description]`}
                             defaultValue={exp.description}
                             className="bg-transparent border-none p-0 focus:ring-0 w-full"
-                            readOnly={!canManageAssetsExpensesDocsNotesDeadlines}
                           />
                         </td>
                         <td className="px-6 py-4 text-sm text-right font-medium text-slate-900 dark:text-slate-100">
@@ -391,26 +335,22 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                               step="0.01"
                               defaultValue={exp.amount}
                               className="bg-transparent border-none p-0 focus:ring-0 font-medium text-right w-20"
-                              readOnly={!canManageAssetsExpensesDocsNotesDeadlines}
                             />
                           </div>
                         </td>
                         <td className="px-6 py-4 text-right">
-                          <ConfirmButton
+                          <ActionButton
                             action={deleteExpenseAction.bind(null, exp.id)}
                             confirmMessage="Delete this expense item?"
+                            label="Delete expense"
                             className="text-slate-300 dark:text-slate-600 hover:text-red-600"
-                            loadingText="Deleting..."
-                            loadingIcon={<Loader2 className="h-4 w-4 animate-spin" />}
-                            disabled={!canManageAssetsExpensesDocsNotesDeadlines}
                           >
                             <Trash2 className="h-4 w-4" />
-                          </ConfirmButton>
+                          </ActionButton>
                         </td>
                       </tr>
                     ))}
-                    {canManageAssetsExpensesDocsNotesDeadlines && (
-                      <tr className="bg-emerald-50/30 dark:bg-emerald-900/10">
+                                          <tr className="bg-emerald-50/30 dark:bg-emerald-900/10">
                       <td className="px-6 py-3">
                         <select name="new_exp_category" className="bg-transparent border-dashed border-slate-300 dark:border-slate-700 rounded text-sm w-full dark:text-slate-300">
                           <option value="Housing">Housing</option>
@@ -428,17 +368,14 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                       <td className="px-6 py-3">
                         <div className="flex items-center gap-2">
                           <input name="new_exp_amount" type="number" placeholder="0.00" className="bg-transparent border-dashed border-slate-300 dark:border-slate-700 rounded text-sm w-20 text-right dark:text-slate-300" />
-                          <SubmitButton formAction={addExpenseAction} className="p-1.5 bg-emerald-600 dark:bg-emerald-700 text-white rounded-md hover:bg-emerald-700 dark:hover:bg-emerald-600"
-                            loadingText="Adding..."
-                            disabled={!canManageAssetsExpensesDocsNotesDeadlines}
+                          <ActionButton action={addExpenseAction} label="Add expense" clears={['new_exp_description', 'new_exp_amount']} className="p-1.5 bg-emerald-600 dark:bg-emerald-700 text-white rounded-md hover:bg-emerald-700 dark:hover:bg-emerald-600"
                           >
-                            {<Plus className="h-4 w-4" />}
-                          </SubmitButton>
+                            <Plus className="h-4 w-4" />
+                          </ActionButton>
                         </div>
                       </td>
                       <td></td>
                     </tr>
-                    )}
                   </tbody>
                 </table>
               </div>
@@ -458,18 +395,18 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                         <div className={`h-2 w-2 rounded-full ${deadline.completed ? 'bg-slate-300 dark:bg-slate-700' : 'bg-amber-500'}`} />
                         <div>
                           <p className={`text-sm font-medium ${deadline.completed ? 'text-slate-400 dark:text-slate-500 line-through' : 'text-slate-900 dark:text-slate-100'}`}>{deadline.title}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 italic">Due: {new Date(deadline.due_date).toLocaleDateString()}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 italic">Due: {formatDay(deadline.due_date)}</p>
                         </div>
                       </div>
                       {!deadline.completed && (
-                        <SubmitButton
-                          formAction={markAsCompleteAction}
+                        <ActionButton
+                          action={markAsCompleteAction}
                           className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400 rounded-md border border-blue-100 dark:border-blue-900 hover:bg-blue-600 dark:hover:bg-blue-600 hover:text-white transition-all text-xs font-bold shadow-sm"
-                          icon={<Check className="h-3.5 w-3.5" />}
                           loadingText="Processing..."
                         >
+                            <Check className="h-3.5 w-3.5" />
                           Mark as Complete
-                        </SubmitButton>
+                        </ActionButton>
                       )}
                     </div>
                   );
@@ -484,18 +421,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                   <FolderOpen className="h-4 w-4 text-slate-400 dark:text-slate-500" />
                   Discovery Repository
                 </h3>
-                <div className="flex gap-2">
-                  <select name="category" className="text-xs border-slate-200 dark:border-slate-700 rounded-md py-1 bg-white dark:bg-slate-800 dark:text-slate-300" disabled={!canManageAssetsExpensesDocsNotesDeadlines}>
-                    <option value="Discovery">Discovery</option>
-                    <option value="Pleading">Pleading</option>
-                    <option value="Financial">Financial</option>
-                    <option value="Correspondence">Correspondence</option>
-                  </select>
-                  <FileUploadClient 
-                    uploadAction={uploadDocAction} 
-                    disabled={!canManageAssetsExpensesDocsNotesDeadlines} 
-                  />
-                </div>
+                <FileUploadClient caseId={id} />
               </div>
               <div className="p-0">
                 <table className="w-full text-left">
@@ -514,27 +440,28 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                           <DocumentDownloadButton 
                             filePath={doc.file_path} 
                             fileName={doc.file_name} 
-                            disabled={isClient}
                           />  
                         </td>
                         <td className="px-6 py-4 text-center">
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 uppercase">{doc.category}</span>
+                          <ActionButton action={setShared.bind(null, id, 'documents', doc.id, doc.visibility !== 'shared')} loadingText="Saving..."
+                            className="block mt-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                            {doc.visibility === 'shared' ? 'Shared with client (undo)' : 'Share with client'}
+                          </ActionButton>
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="text-xs text-slate-900 dark:text-slate-100 font-medium">{(doc.file_size / 1024 / 1024).toFixed(2)} MB</div>
-                          <div className="text-[10px] text-slate-400 dark:text-slate-500">{new Date(doc.created_at).toLocaleDateString()}</div>
+                          <div className="text-[10px] text-slate-400 dark:text-slate-500">{formatTimestamp(doc.created_at)}</div>
                         </td>
                         <td className="px-6 py-4 text-right">
-                          <ConfirmButton
-                            action={deleteDocument.bind(null, id, doc.id, doc.file_path)}
+                          <ActionButton
+                            action={deleteDocument.bind(null, id, doc.id)}
                             confirmMessage={`Permanently delete "${doc.file_name}"?`}
+                            label={`Delete ${doc.file_name}`}
                             className="text-slate-300 dark:text-slate-600 hover:text-red-600 transition-colors opacity-0 group-hover:opacity-100"
-                            loadingText="Deleting..."
-                            loadingIcon={<Loader2 className="h-4 w-4 animate-spin" />}
-                            disabled={!canManageAssetsExpensesDocsNotesDeadlines}
                           >
                             <Trash2 className="h-4 w-4" />
-                          </ConfirmButton>
+                          </ActionButton>
                         </td>
                       </tr>
                     ))}
@@ -555,34 +482,41 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                 </h3>
               </div>
               <div className="p-6 space-y-6">
-                {canManageAssetsExpensesDocsNotesDeadlines && ( // Only show note input if user can manage
-                  <div className="flex gap-4">
+                                  <div className="flex gap-4">
                   <textarea 
                     name="note_content"
                     placeholder="Add a case update or strategy note..."
+                    aria-label="New note"
                     className="flex-1 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 rounded-lg p-3 text-sm focus:ring-2 focus:ring-blue-500 dark:text-slate-100 min-h-[80px]"
                   />
-                  <SubmitButton formAction={addNoteAction} className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors self-end h-10 flex items-center gap-2 text-sm font-medium"
-                    icon={<PlusCircle className="h-4 w-4" />}
+                  <div className="self-end space-y-2">
+                    <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                      <input type="checkbox" name="note_shared" /> Share with client
+                    </label>
+                  <ActionButton action={addNoteAction} clears={['note_content', 'note_shared']} className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors self-end h-10 flex items-center gap-2 text-sm font-medium"
                     loadingText="Posting..."
-                    disabled={!canManageAssetsExpensesDocsNotesDeadlines}
                   >
+                            <PlusCircle className="h-4 w-4" />
                     Post Note
-                  </SubmitButton>
+                  </ActionButton>
+                  </div>
                 </div>
-                )}
                 <div className="space-y-4 border-t border-slate-50 dark:border-slate-800 pt-4">
                   {caseData.notes?.sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).map((note: any) => (
                     <div key={note.id} className="bg-slate-50/50 dark:bg-slate-800/30 p-4 rounded-lg border border-slate-100 dark:border-slate-800">
                       <div className="flex justify-between items-start mb-2">
                         <span className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase">
-                          {note.profiles?.full_name || 'Attorney'}
+                          {note.profiles?.full_name || 'Staff'}
                         </span>
                         <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">
-                          {new Date(note.created_at).toLocaleString()}
+                          {formatTimestamp(note.created_at)}
                         </span>
                       </div>
                       <p className="text-sm text-slate-800 dark:text-slate-300 leading-relaxed">{note.content}</p>
+                      <ActionButton action={setShared.bind(null, id, 'notes', note.id, note.visibility !== 'shared')} loadingText="Saving..."
+                            className="mt-2 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                            {note.visibility === 'shared' ? 'Shared with client (undo)' : 'Share with client'}
+                          </ActionButton>
                     </div>
                   ))}
                 </div>
@@ -598,7 +532,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                     <div className="mt-1.5 h-2 w-2 rounded-full bg-emerald-400 dark:bg-emerald-500 shrink-0" />
                     <div>
                       <p className="text-sm font-medium text-white">Case Opened</p>
-                      <p className="text-xs text-slate-400 dark:text-slate-500">{new Date(caseData.created_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-slate-400 dark:text-slate-500">{formatTimestamp(caseData.created_at)}</p>
                     </div>
                   </div>
                   {caseData.date_filed && (
@@ -606,7 +540,7 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
                       <div className="mt-1.5 h-2 w-2 rounded-full bg-blue-400 dark:bg-blue-500 shrink-0" />
                       <div>
                         <p className="text-sm font-medium text-white">Summons Filed</p>
-                        <p className="text-xs text-slate-400 dark:text-slate-500">{new Date(caseData.date_filed).toLocaleDateString()}</p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500">{formatDay(caseData.date_filed)}</p>
                       </div>
                     </div>
                   )}
@@ -615,6 +549,41 @@ async function CaseContent({ params }: { params: Promise<{ id: string }> }) {
             </div>
           </div>
           </form>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-8">
+            <section className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-4">
+              <h2 className="font-semibold">Client Portal Access</h2>
+              {client ? (
+                <ClientAccess caseId={id} partyId={client.id} email={client.email} linked={Boolean(client.user_id)} />
+              ) : (
+                <p className="text-sm text-slate-500">This case has no client on file.</p>
+              )}
+            </section>
+            <section className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-4">
+              <h2 className="font-semibold">Assigned Staff</h2>
+              {assigned.length === 0 && <p className="text-sm text-slate-500 dark:text-slate-400">Nobody is assigned. Only admins can see this case.</p>}
+              <ul className="space-y-2 text-sm">
+                {assigned.map((a: any) => (
+                  <li key={a.user_id} className="flex justify-between gap-4">
+                    <span>{a.profiles?.full_name || a.profiles?.email || 'Former staff member'}</span>
+                    {isAdmin && (
+                      <form action={unassignStaff.bind(null, id, a.user_id)}>
+                        <SubmitButton loadingText="Removing..." className="text-red-600 dark:text-red-400 hover:underline">Remove</SubmitButton>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {isAdmin && unassigned.length > 0 && (
+                <form action={assignStaff.bind(null, id)} className="flex gap-2">
+                  <select name="assign_user_id" aria-label="Staff member to assign" className="flex-1 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg px-3 py-2 text-sm">
+                    {unassigned.map((p) => <option key={p.id} value={p.id}>{p.full_name || p.email}</option>)}
+                  </select>
+                  <SubmitButton loadingText="Assigning..." className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700">Assign</SubmitButton>
+                </form>
+              )}
+            </section>
+          </div>
         </main>
       </div>
   );
