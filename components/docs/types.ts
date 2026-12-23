@@ -3,12 +3,11 @@ export interface CaseData {
   case_number: string;
   plaintiff_name: string;
   defendant_name: string;
-  maintenance_guideline?: number;
-  child_support_guideline?: number;
-  custodial_income?: number;
-  non_custodial_income?: number;
-  children_count?: number;
-  [key: string]: any;
+  client_role?: "plaintiff" | "defendant";
+  court_index_number?: string | null;
+  custodial_income?: number | null;
+  non_custodial_income?: number | null;
+  children_count?: number | null;
 }
 
 export interface Asset {

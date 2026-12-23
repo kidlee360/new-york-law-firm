@@ -4,35 +4,27 @@ import { useTransition } from 'react';
 import { unstable_rethrow } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { Result } from './form/actions';
 
 interface ActionButtonProps {
-  action: (form: FormData) => void | Promise<void>;
+  action: () => Promise<Result | void>;
   children: React.ReactNode;
   className?: string;
   loadingText?: string;
   confirmMessage?: string;
   label?: string;
-  /** Fields to empty once the action succeeds, e.g. the note that was just posted. */
-  clears?: string[];
 }
 
-/**
- * Runs one action from inside the case form without submitting or resetting it, so
- * unsaved edits elsewhere on the page survive.
- */
-export default function ActionButton({ action, children, className, loadingText, confirmMessage, label, clears = [] }: ActionButtonProps) {
+/** Runs one action. It never submits or resets a form, so unsaved edits nearby survive. */
+export default function ActionButton({ action, children, className, loadingText, confirmMessage, label }: ActionButtonProps) {
   const [pending, startTransition] = useTransition();
 
-  const run = (form: HTMLFormElement | null) => {
+  const run = () => {
     if (confirmMessage && !window.confirm(confirmMessage)) return;
     startTransition(async () => {
       try {
-        await action(form ? new FormData(form) : new FormData());
-        for (const name of clears) {
-          const field = form?.elements.namedItem(name);
-          if (field instanceof HTMLInputElement && field.type === 'checkbox') field.checked = false;
-          else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.value = '';
-        }
+        const result = await action();
+        if (result?.error) toast.error(result.error);
       } catch (error) {
         unstable_rethrow(error); // lets redirects through
         toast.error("That didn't work. Please try again, or reload the page.");
@@ -41,7 +33,7 @@ export default function ActionButton({ action, children, className, loadingText,
   };
 
   return (
-    <button type="button" className={className} aria-label={label} disabled={pending} onClick={(e) => run(e.currentTarget.form)}>
+    <button type="button" className={className} aria-label={label} disabled={pending} onClick={run}>
       {pending ? <><Loader2 className="h-4 w-4 animate-spin" />{loadingText && ` ${loadingText}`}</> : children}
     </button>
   );

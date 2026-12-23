@@ -9,7 +9,7 @@ export function ClientAccess({ caseId, partyId, email, linked }: {
 }) {
   const [result, action, pending] = useActionState(inviteClient.bind(null, caseId, partyId), null);
   if (linked) {
-    return <p className="text-sm text-slate-600 dark:text-slate-300">{email} can sign in and see this case, plus any notes and documents you share.</p>;
+    return <p className="text-sm text-slate-600 dark:text-slate-300">The client can sign in and see this case, plus any notes and documents you share.</p>;
   }
   return (
     <form action={action} className="space-y-3">

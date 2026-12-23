@@ -81,7 +81,9 @@ export function IntakeWizard({ id, saved, canClearConflicts }: { id: string; sav
     }
     toast.success(`Case ${result.caseNumber} created.`);
     toast.warning("Action required: Automatic Orders", {
-      description: "Under NY DRL §236, the plaintiff is bound by the Automatic Orders on filing. Serve the notice on the defendant with the summons.",
+      description: intake.client_role === "defendant"
+        ? "Under NY DRL §236, the client is bound by the Automatic Orders from the day they were served. Make sure they have read the notice."
+        : "Under NY DRL §236, the plaintiff is bound by the Automatic Orders on filing. Serve the notice on the defendant with the summons.",
       duration: 10000,
     });
     router.replace(`/admin/cases/${result.id}`);
