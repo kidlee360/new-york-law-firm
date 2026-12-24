@@ -6,7 +6,7 @@ import { requireAdmin, requireStaff } from '@/lib/auth'
 import { figuresOf } from '@/lib/case'
 import { todayInNewYork } from '@/lib/dates'
 import { isRealDay, toAmount, toCents } from '@/lib/intake'
-import { canInvite, explain, sendInvitation, type InviteResult } from '@/lib/invitations'
+import { canInvite, explain, sendInvitation, sendPasswordLink, type InviteResult } from '@/lib/invitations'
 import { createClient } from '@/lib/supabase/server'
 import { getCase } from '../data'
 
@@ -339,4 +339,13 @@ export async function inviteClient(caseId: string, partyId: string, _: InviteRes
     : await sendInvitation(email, `${party.first_name} ${party.last_name}`);
   refresh(caseId);
   return result;
+}
+
+export async function newClientLink(caseId: string, partyId: string): Promise<InviteResult> {
+  await requireAdmin();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('parties').select('user_id')
+    .eq('id', partyId).eq('case_id', caseId).eq('is_client', true).maybeSingle();
+  if (error || !data?.user_id) return { ok: false, message: "This client doesn't have an account yet." };
+  return sendPasswordLink(data.user_id);
 }

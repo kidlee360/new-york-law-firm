@@ -28,7 +28,7 @@ const PersonFields = ({ p }: { p: Party }) => (
 
 export default async function CasePeople({ params }: CaseProps) {
   const { id } = await params;
-  const { caseData: { parties, children, ...caseData } } = await getCase(id);
+  const { user, caseData: { parties, children, ...caseData } } = await getCase(id);
   const { client, spouse, clientRole } = sidesOf(parties);
   const { liveWith } = figuresOf({ ...caseData, parties, children });
 
@@ -46,7 +46,7 @@ export default async function CasePeople({ params }: CaseProps) {
 
       {client && (
         <Section title="Client portal access">
-          <ClientAccess caseId={id} partyId={client.id} email={client.email} linked={Boolean(client.user_id)} />
+          <ClientAccess caseId={id} partyId={client.id} email={client.email} linked={Boolean(client.user_id)} isAdmin={user.role === 'admin'} />
         </Section>
       )}
 

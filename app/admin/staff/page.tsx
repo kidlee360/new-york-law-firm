@@ -4,7 +4,8 @@ import { SubmitButton } from "@/app/admin/cases/[id]/submit-button";
 import { requireAdmin } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
-import { updateStaff } from "./actions";
+import { NewLinkButton } from "@/components/new-link-button";
+import { newStaffLink, updateStaff } from "./actions";
 import { InviteStaffForm } from "./invite-form";
 
 export const metadata: Metadata = { title: "Staff" };
@@ -30,12 +31,16 @@ async function StaffContent() {
       </section>
       <section className={card}>
         <h2 className="font-semibold">People</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">If someone can&apos;t log in, or their invitation link stopped working, create a new password link for them.</p>
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
           {staff.data.map((person) => (
             <li key={person.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="font-medium">{person.full_name || person.email}</p>
                 <p className="text-sm text-slate-500 dark:text-slate-400">{person.email}</p>
+                {person.id !== me.id && person.is_active && (
+                  <NewLinkButton name={person.full_name || person.email} action={newStaffLink.bind(null, person.id)} />
+                )}
               </div>
               {person.id === me.id ? (
                 <span className="text-sm text-slate-500 dark:text-slate-400 capitalize">{person.role} (you)</span>

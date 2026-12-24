@@ -18,7 +18,7 @@ export default function AuthErrorPage() {
       }
     >
       <p>It has expired or has already been used. Links from us work only once.</p>
-      <p>If you&apos;ve already set a password, log in. If you were invited and haven&apos;t, ask the firm for a new invitation.</p>
+      <p>If you&apos;ve already set a password, log in. If you were invited and haven&apos;t, ask the firm for a new link.</p>
     </MessagePage>
   );
 }
