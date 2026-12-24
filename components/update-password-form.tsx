@@ -17,8 +17,9 @@ import { useState } from "react";
 
 export function UpdatePasswordForm({
   className,
+  email,
   ...props
-}: React.ComponentPropsWithoutRef<"div">) {
+}: React.ComponentPropsWithoutRef<"div"> & { email?: string }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -47,7 +48,7 @@ export function UpdatePasswordForm({
         <CardHeader>
           <CardTitle className="text-2xl">Set Your Password</CardTitle>
           <CardDescription>
-            Please enter your new password below.
+            {email ? <>For <strong>{email}</strong>. You&apos;ll use it with this email to log in.</> : "Please enter your new password below."}
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -8,7 +8,7 @@ export type InviteResult =
   | { ok: false; message: string };
 
 const MESSAGES: Record<string, string> = {
-  ACCOUNT_EXISTS: "An account with this email already exists. Use a different email for this staff member.",
+  ACCOUNT_EXISTS: "This person already has an account. If they're listed under People below and can't log in, use New password link next to their name.",
   ACCOUNT_IS_STAFF: "This email belongs to a staff account, so it can't be used for a client.",
   EMAIL_REQUIRED: "Add the client's email address first.",
   EMAIL_SAME_AS_SPOUSE: "This is also the spouse's email address. The client needs their own.",
@@ -21,37 +21,52 @@ export const explain = (message: string) =>
 
 export const canInvite = () => Boolean(process.env.SUPABASE_SECRET_KEY);
 
+const NOT_SET_UP = "Invitations aren't set up yet: SUPABASE_SECRET_KEY is missing on the server.";
+
 /** Creates the account and a one-time link, and emails it if email is set up. */
 export async function sendInvitation(email: string, fullName: string): Promise<InviteResult> {
   const admin = createAdminClient();
-  if (!admin) {
-    return { ok: false, message: "Invitations aren't set up yet: SUPABASE_SECRET_KEY is missing on the server." };
-  }
-
+  if (!admin) return { ok: false, message: NOT_SET_UP };
   const { data, error } = await admin.auth.admin.generateLink({
-    type: "invite",
-    email,
-    options: { data: { full_name: fullName } },
+    type: "invite", email, options: { data: { full_name: fullName } },
   });
-  if (error || !data.properties) {
-    console.error("Invitation link failed:", error?.code ?? error?.message);
-    return { ok: false, message: "The invitation link couldn't be created. Please try again." };
-  }
+  if (error || !data.properties) return linkFailed(error);
+  return deliver(email, "invite", data.properties.hashed_token);
+}
 
-  const link = `${await siteUrl()}/auth/confirm?token_hash=${data.properties.hashed_token}&type=invite&next=/auth/update-password`;
+/** A fresh link for an existing account. It lets whoever holds it sign in as that person, so callers must check for an admin. */
+export async function sendPasswordLink(userId: string): Promise<InviteResult> {
+  const admin = createAdminClient();
+  if (!admin) return { ok: false, message: NOT_SET_UP };
+  // The email people log in with, which may differ from the one on their case.
+  const { data: { user }, error: userError } = await admin.auth.admin.getUserById(userId);
+  if (userError || !user?.email) return linkFailed(userError);
+  const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email: user.email });
+  if (error || !data.properties) return linkFailed(error);
+  return deliver(user.email, "recovery", data.properties.hashed_token);
+}
+
+function linkFailed(error: { code?: string; message: string } | null): InviteResult {
+  console.error("Creating a link failed:", error?.code ?? error?.message);
+  return { ok: false, message: "The link couldn't be created. Please try again." };
+}
+
+async function deliver(email: string, type: "invite" | "recovery", token: string): Promise<InviteResult> {
+  const link = `${await siteUrl()}/auth/confirm?token_hash=${token}&type=${type}`;
   const from = process.env.EMAIL_FROM;
   if (process.env.RESEND_API_KEY && from) {
-    const { error: emailError } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-      from,
-      to: email,
-      subject: "Your invitation to LegalCase NY",
-      text: `You've been invited to LegalCase NY.\n\nOpen this link to set your password:\n${link}\n\nThe link works once. If you weren't expecting this, you can ignore it.`,
+    const [subject, opening] = type === "invite"
+      ? ["Your invitation to LegalCase NY", "You've been invited to LegalCase NY."]
+      : ["Set your LegalCase NY password", "The firm has sent you a link to set a new password for LegalCase NY."];
+    const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
+      from, to: email, subject,
+      text: `${opening}\n\nOpen this link to set your password:\n${link}\n\nIt works once, so please use it soon. If you weren't expecting this, you can ignore it.`,
     });
-    if (!emailError) return { ok: true, message: `Invitation emailed to ${email}.`, link };
-    console.error("Invitation email failed:", emailError.name);
+    if (!error) return { ok: true, message: `Link emailed to ${email}.`, link };
+    console.error("Email failed:", error.name);
     return { ok: true, message: "The email couldn't be sent. Copy the link and send it yourself.", link };
   }
-  return { ok: true, message: `Copy this link and send it to ${email}. It works once.`, link };
+  return { ok: true, message: `Copy this link and send it only to ${email}. It works once, and should be used within the hour.`, link };
 }
 
 async function siteUrl() {

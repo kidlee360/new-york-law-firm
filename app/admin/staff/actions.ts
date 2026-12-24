@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
-import { canInvite, explain, sendInvitation, type InviteResult } from "@/lib/invitations";
+import { canInvite, explain, sendInvitation, sendPasswordLink, type InviteResult } from "@/lib/invitations";
 import { createClient } from "@/lib/supabase/server";
 
 export async function inviteStaff(_: InviteResult | null, form: FormData): Promise<InviteResult> {
@@ -20,6 +20,16 @@ export async function inviteStaff(_: InviteResult | null, form: FormData): Promi
   const result = await sendInvitation(email, fullName);
   revalidatePath("/admin/staff");
   return result;
+}
+
+export async function newStaffLink(userId: string): Promise<InviteResult> {
+  await requireAdmin();
+  const supabase = await createClient();
+  // The database shows an admin only their own firm's staff.
+  const { data, error } = await supabase.from("profiles").select("id")
+    .eq("id", userId).neq("role", "client").eq("is_active", true).maybeSingle();
+  if (error || !data) return { ok: false, message: "That person isn't active staff at this firm." };
+  return sendPasswordLink(data.id);
 }
 
 export async function updateStaff(userId: string, form: FormData) {

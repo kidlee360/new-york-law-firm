@@ -2,8 +2,8 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 /**
- * Bypasses every access rule. Used only to create invitation links, and only after
- * the database has confirmed the signed-in user may send that invitation.
+ * Bypasses every access rule. Used only to create invitation and password links, and
+ * only after checking that the signed-in user may send one to that person.
  */
 export function createAdminClient() {
   const key = process.env.SUPABASE_SECRET_KEY;

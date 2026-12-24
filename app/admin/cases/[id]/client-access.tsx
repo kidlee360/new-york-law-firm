@@ -2,14 +2,22 @@
 
 import { useActionState } from 'react';
 import { InviteLink } from '@/components/invite-link';
-import { inviteClient } from './form/actions';
+import { NewLinkButton } from '@/components/new-link-button';
+import { inviteClient, newClientLink } from './form/actions';
 
-export function ClientAccess({ caseId, partyId, email, linked }: {
-  caseId: string; partyId: string; email: string | null; linked: boolean;
+export function ClientAccess({ caseId, partyId, email, linked, isAdmin }: {
+  caseId: string; partyId: string; email: string | null; linked: boolean; isAdmin: boolean;
 }) {
   const [result, action, pending] = useActionState(inviteClient.bind(null, caseId, partyId), null);
   if (linked) {
-    return <p className="text-sm text-slate-600 dark:text-slate-300">The client can sign in and see this case, plus any notes and documents you share.</p>;
+    return (
+      <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+        <p>The client can sign in and see this case, plus any notes and documents you share.</p>
+        {isAdmin
+          ? <NewLinkButton name="the client" action={newClientLink.bind(null, caseId, partyId)} />
+          : <p>If they can&apos;t log in, an admin can create a new password link here.</p>}
+      </div>
+    );
   }
   return (
     <form action={action} className="space-y-3">
