@@ -3,9 +3,11 @@ import { Suspense } from "react";
 import { SubmitButton } from "@/app/admin/cases/[id]/submit-button";
 import { requireAdmin } from "@/lib/auth";
 import { formatTimestamp } from "@/lib/dates";
+import { emailStatus } from "@/lib/email";
 import { createClient } from "@/lib/supabase/server";
 import { NewLinkButton } from "@/components/new-link-button";
 import { newStaffLink, updateStaff } from "./actions";
+import { EmailSection } from "./email-section";
 import { InviteStaffForm } from "./invite-form";
 
 export const metadata: Metadata = { title: "Staff" };
@@ -70,6 +72,10 @@ async function StaffContent() {
           </ul>
         </section>
       )}
+      <section className={card}>
+        <h2 className="font-semibold">Email</h2>
+        <EmailSection status={emailStatus()} reminders={Boolean(process.env.CRON_SECRET)} />
+      </section>
     </main>
   );
 }

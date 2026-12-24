@@ -7,6 +7,7 @@ import { figuresOf } from '@/lib/case'
 import { todayInNewYork } from '@/lib/dates'
 import { isRealDay, toAmount, toCents } from '@/lib/intake'
 import { canInvite, explain, sendInvitation, sendPasswordLink, type InviteResult } from '@/lib/invitations'
+import { notifyClient } from '@/lib/notify-client'
 import { createClient } from '@/lib/supabase/server'
 import { getCase } from '../data'
 
@@ -18,7 +19,7 @@ async function staffClient() {
 }
 
 /** What the user should know. A failure nobody planned for is thrown instead. */
-export type Result = { error?: string; warning?: string };
+export type Result = { error?: string; warning?: string; notice?: string };
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
 const visibility = (shared: boolean) => (shared ? 'shared' : 'internal');
@@ -256,7 +257,7 @@ export async function deleteExpense(caseId: string, expenseId: string) {
   refresh(caseId);
 }
 
-export async function addNote(caseId: string, form: FormData) {
+export async function addNote(caseId: string, form: FormData): Promise<Result | void> {
   const { supabase, user } = await staffClient();
   const content = text(form, 'note_content');
   if (!content) return;
@@ -264,14 +265,16 @@ export async function addNote(caseId: string, form: FormData) {
     case_id: caseId, content, user_id: user.id, visibility: visibility(form.get('note_shared') === 'on'),
   }).select('id'), 'post the note');
   refresh(caseId);
+  if (form.get('note_shared') === 'on') return notifyClient(supabase, caseId);
 }
 
-export async function setShared(caseId: string, table: 'notes' | 'documents', id: string, shared: boolean) {
+export async function setShared(caseId: string, table: 'notes' | 'documents', id: string, shared: boolean): Promise<Result | void> {
   const { supabase } = await staffClient();
   if (table !== 'notes' && table !== 'documents') throw new Error('Unknown item.');
   check(await supabase.from(table).update({ visibility: visibility(shared) })
     .eq('id', id).eq('case_id', caseId).select('id'), 'change sharing');
   refresh(caseId);
+  if (shared) return notifyClient(supabase, caseId);
 }
 
 /** Records a file the browser has just uploaded straight to storage. */

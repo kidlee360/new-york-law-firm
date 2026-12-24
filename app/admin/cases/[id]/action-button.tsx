@@ -25,6 +25,8 @@ export default function ActionButton({ action, children, className, loadingText,
       try {
         const result = await action();
         if (result?.error) toast.error(result.error);
+        if (result?.warning) toast.warning(result.warning);
+        if (result?.notice) toast.success(result.notice);
       } catch (error) {
         unstable_rethrow(error); // lets redirects through
         toast.error("That didn't work. Please try again, or reload the page.");

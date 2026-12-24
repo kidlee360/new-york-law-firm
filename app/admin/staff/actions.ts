@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
+import { sendEmail } from "@/lib/email";
 import { canInvite, explain, sendInvitation, sendPasswordLink, type InviteResult } from "@/lib/invitations";
 import { createClient } from "@/lib/supabase/server";
 
@@ -30,6 +31,14 @@ export async function newStaffLink(userId: string): Promise<InviteResult> {
     .eq("id", userId).neq("role", "client").eq("is_active", true).maybeSingle();
   if (error || !data) return { ok: false, message: "That person isn't active staff at this firm." };
   return sendPasswordLink(data.id);
+}
+
+export async function sendTestEmail(): Promise<{ ok: boolean; message: string }> {
+  const { email } = await requireAdmin();
+  const ok = await sendEmail({ to: email, subject: "Test email from LegalCase NY", text: "Email is working." });
+  return ok
+    ? { ok, message: `Sent to ${email}.` }
+    : { ok, message: `It couldn't be sent to ${email}. In test mode, that has to be the address your Resend account was opened with. Otherwise, check the Resend key.` };
 }
 
 export async function updateStaff(userId: string, form: FormData) {

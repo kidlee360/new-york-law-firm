@@ -1,6 +1,5 @@
 import "server-only";
-import { headers } from "next/headers";
-import { Resend } from "resend";
+import { emailStatus, sendEmail, siteUrl } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type InviteResult =
@@ -51,28 +50,41 @@ function linkFailed(error: { code?: string; message: string } | null): InviteRes
   return { ok: false, message: "The link couldn't be created. Please try again." };
 }
 
-async function deliver(email: string, type: "invite" | "recovery", token: string): Promise<InviteResult> {
-  const link = `${await siteUrl()}/auth/confirm?token_hash=${token}&type=${type}`;
-  const from = process.env.EMAIL_FROM;
-  if (process.env.RESEND_API_KEY && from) {
-    const [subject, opening] = type === "invite"
-      ? ["Your invitation to LegalCase NY", "You've been invited to LegalCase NY."]
-      : ["Set your LegalCase NY password", "The firm has sent you a link to set a new password for LegalCase NY."];
-    const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-      from, to: email, subject,
-      text: `${opening}\n\nOpen this link to set your password:\n${link}\n\nIt works once, so please use it soon. If you weren't expecting this, you can ignore it.`,
-    });
-    if (!error) return { ok: true, message: `Link emailed to ${email}.`, link };
-    console.error("Email failed:", error.name);
-    return { ok: true, message: "The email couldn't be sent. Copy the link and send it yourself.", link };
-  }
-  return { ok: true, message: `Copy this link and send it only to ${email}. It works once, and should be used within the hour.`, link };
+const linkTo = async (type: "invite" | "recovery", token: string) =>
+  `${await siteUrl()}/auth/confirm?token_hash=${token}&type=${type}`;
+
+function linkEmail(to: string, type: "invite" | "recovery", link: string) {
+  const [subject, opening] = type === "invite"
+    ? ["Your invitation to LegalCase NY", "You've been invited to LegalCase NY."]
+    : ["Set your LegalCase NY password", "Here is your link to set a new password for LegalCase NY."];
+  return {
+    to, subject,
+    text: `${opening}\n\nOpen this link to set your password:\n${link}\n\nIt works once, so please use it within the hour. If you weren't expecting this, you can ignore it.`,
+  };
 }
 
-async function siteUrl() {
-  if (process.env.SITE_URL) return process.env.SITE_URL.replace(/\/$/, "");
-  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  // Never build a sign-in link from an untrusted Host header in production.
-  if (process.env.NODE_ENV === "production") throw new Error("Set SITE_URL to send invitations.");
-  return `http://${(await headers()).get("host")}`;
+async function deliver(email: string, type: "invite" | "recovery", token: string): Promise<InviteResult> {
+  const link = await linkTo(type, token);
+  const byHand = `Copy this link and send it only to ${email}. It works once, and should be used within the hour.`;
+  if (emailStatus() === "off") return { ok: true, message: byHand, link };
+  return await sendEmail(linkEmail(email, type, link))
+    ? { ok: true, message: `Emailed to ${email}. If it doesn't arrive, you can send them this link yourself.`, link }
+    : { ok: true, message: `The email couldn't be sent. ${byHand}`, link };
+}
+
+const RESET_WAIT = 5 * 60 * 1000;
+
+/** For someone who forgot their password. Says nothing about whether the account exists. */
+export async function emailPasswordReset(email: string) {
+  const admin = createAdminClient();
+  if (!admin) return;
+  const { data: profile } = await admin.from("profiles").select("id").eq("email", email).eq("is_active", true).maybeSingle();
+  if (!profile) return;
+  const { data: { user } } = await admin.auth.admin.getUserById(profile.id);
+  if (!user?.email) return;
+  // A new link cancels the last one, so asking again straight away mustn't replace it.
+  if (user.recovery_sent_at && Date.now() - Date.parse(user.recovery_sent_at) < RESET_WAIT) return;
+  const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email: user.email });
+  if (error || !data.properties) return void linkFailed(error);
+  await sendEmail(linkEmail(user.email, "recovery", await linkTo("recovery", data.properties.hashed_token)));
 }
