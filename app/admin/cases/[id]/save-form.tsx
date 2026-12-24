@@ -61,7 +61,7 @@ export function SaveForm({ action, children, button = 'Save changes', saved = 'S
         const result = await action(data);
         if (result?.error) { toast.error(result.error); return; }
         succeeded.current = true;
-        toast.success(saved);
+        toast.success(result?.notice ?? saved);
         if (result?.warning) toast.warning(result.warning, { duration: 15000 });
       } catch (error) {
         unstable_rethrow(error);
